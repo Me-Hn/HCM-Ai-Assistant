@@ -35,6 +35,8 @@ USERS = {
         company_id="platform",
         role=Role.PRODUCT_OWNER,
     ),
+    Role.MANAGER: Identity(user_id="manager-leave-a", company_id="company-a", role=Role.MANAGER),
+    Role.HR: Identity(user_id="hr-a", company_id="company-a", role=Role.HR),
 }
 
 

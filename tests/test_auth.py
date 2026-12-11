@@ -14,6 +14,14 @@ import mock_server.main as mock_server
 from app.connectors.mock import MockCreditConnector
 
 
+@pytest.fixture(autouse=True)
+def isolated_mock_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = Path(__file__).resolve().parents[1] / "mock_data"
+    for filename in ("companies.json", "employee_credits.json"):
+        shutil.copy(source / filename, tmp_path / filename)
+    monkeypatch.setattr(mock_server, "MockCreditConnector", lambda: MockCreditConnector(tmp_path))
+
+
 def resolve_identity(token: str | None) -> Identity:
     async def resolve() -> Identity:
         transport = httpx.ASGITransport(app=mock_app)

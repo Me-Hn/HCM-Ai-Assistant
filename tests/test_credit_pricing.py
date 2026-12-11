@@ -23,7 +23,6 @@ def prices(tmp_path: Path) -> MockCreditConnector:
     [
         ("get_leave_balance", "Simple", 1),
         ("search_policies", "Standard", 2),
-        ("create_export_job", "Complex", 5),
     ],
 )
 def test_known_intent_price(prices: MockCreditConnector, intent: str, level: str, amount: int) -> None:
@@ -40,6 +39,12 @@ def test_price_change_does_not_change_intent_routing(prices: MockCreditConnector
 def test_unknown_intent_has_no_automatic_price(prices: MockCreditConnector) -> None:
     with pytest.raises(UnknownIntent):
         price_for_intent(prices, "unknown_operation")
+
+
+def test_export_price_is_not_taken_from_legacy_price_list(prices: MockCreditConnector) -> None:
+    assert complexity_for_intent("create_export_job") == "Complex"
+    with pytest.raises(UnknownIntent):
+        price_for_intent(prices, "create_export_job")
 
 
 @pytest.mark.parametrize(

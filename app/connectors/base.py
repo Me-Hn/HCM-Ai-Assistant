@@ -38,6 +38,7 @@ class LedgerEntry(TypedDict):
     intent: NotRequired[str]
     module: NotRequired[str]
     complexity: NotRequired[str]
+    funding_source: NotRequired[str]
 
 
 class CreditConnector(Protocol):

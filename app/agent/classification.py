@@ -73,6 +73,8 @@ def classify_question(question: str) -> Classification:
         return Classification("supported", "hr_policies", intent, complexity_for_intent(intent))
     if any(re.search(pattern, normalized) for pattern in _OUT_OF_SCOPE):
         return Classification("out_of_scope", rag_intent="out_of_scope")
+    if not search_terms(question):
+        return Classification("needs_clarification", confidence=0.0, rag_intent="out_of_scope")
     matches = {
         module for module, terms in _MODULE_TERMS.items()
         if any(re.search(rf"\b{re.escape(term)}\b", normalized) for term in terms)

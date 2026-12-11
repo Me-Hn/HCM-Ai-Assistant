@@ -1,6 +1,5 @@
 """Single boundary for creating policy text embeddings."""
 
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 import inspect
 import math
@@ -10,6 +9,7 @@ import httpx
 import psycopg
 
 from app.config import Settings, get_settings
+from app.cache.memory import MemoryCache, digest_key
 
 
 EmbeddingInputType = Literal["document", "question"]
@@ -24,8 +24,13 @@ _TASK_TYPES: dict[EmbeddingInputType, str] = {
     "document": "RETRIEVAL_DOCUMENT",
     "question": "RETRIEVAL_QUERY",
 }
-_QUERY_CACHE: OrderedDict[tuple[str, int, str], list[float]] = OrderedDict()
-_QUERY_CACHE_SIZE = 256
+_cache_settings = get_settings()
+_QUERY_CACHE: MemoryCache[list[float]] = MemoryCache(
+    name="query_embedding",
+    ttl_seconds=_cache_settings.embedding_cache_ttl_seconds,
+    max_entries=_cache_settings.embedding_cache_max_entries,
+    max_bytes=_cache_settings.embedding_cache_max_bytes,
+)
 
 
 class EmbeddingError(RuntimeError):
@@ -37,6 +42,7 @@ async def embed_texts(
     *,
     input_type: EmbeddingInputType,
     embedder: Embedder | None = None,
+    tenant_id: str | None = None,
 ) -> list[list[float]]:
     """Embed text through the configured provider boundary."""
 
@@ -47,13 +53,20 @@ async def embed_texts(
         return []
 
     settings = get_settings()
-    cache_key = (
-        (settings.gemini_embedding_model, settings.gemini_embedding_dimensions, clean_texts[0])
-        if embedder is None and input_type == "question" and len(clean_texts) == 1 else None
-    )
-    if cache_key is not None and cache_key in _QUERY_CACHE:
-        _QUERY_CACHE.move_to_end(cache_key)
-        return [_QUERY_CACHE[cache_key][:]]
+    if embedder is None and input_type == "question" and tenant_id:
+        keys = [digest_key(
+            "query_embedding", tenant_id, input_type,
+            settings.gemini_embedding_model, settings.gemini_embedding_dimensions, text,
+        ) for text in clean_texts]
+        text_by_key = dict(zip(keys, clean_texts))
+
+        async def create(missing: list[str]) -> list[list[float]]:
+            return await _embed_with_gemini(
+                [text_by_key[key] for key in missing], input_type, settings,
+            )
+
+        found = await _QUERY_CACHE.get_many_or_create(keys, create)
+        return [result.value for result in found]
     if embedder is None:
         raw_vectors = await _embed_with_gemini(clean_texts, input_type, settings)
     else:
@@ -61,13 +74,7 @@ async def embed_texts(
         if inspect.isawaitable(raw_vectors):
             raw_vectors = await raw_vectors
 
-    vectors = _validate_vectors(raw_vectors, len(clean_texts), settings)
-    if cache_key is not None:
-        _QUERY_CACHE[cache_key] = vectors[0][:]
-        _QUERY_CACHE.move_to_end(cache_key)
-        if len(_QUERY_CACHE) > _QUERY_CACHE_SIZE:
-            _QUERY_CACHE.popitem(last=False)
-    return vectors
+    return _validate_vectors(raw_vectors, len(clean_texts), settings)
 
 
 async def ensure_embedding_column_size() -> None:

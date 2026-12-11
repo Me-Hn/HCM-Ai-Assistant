@@ -1,6 +1,7 @@
 """Grounded policy question endpoint for the dashboard chat."""
 
 from typing import Annotated, Literal
+import asyncio
 from uuid import UUID
 import logging
 import json
@@ -17,6 +18,7 @@ from app.agent.answering import (
     generate_grounded_answer,
 )
 from app.agent.classification import classify_question
+from app.agent.data_requests import DataRequest, parse_data_request
 from app.config import get_settings
 from app.policies.query import normalize_question, rewrite_follow_up
 from app.audit import log_event
@@ -24,10 +26,15 @@ from app.tools.runner import (
     ToolCallLimitError,
     ToolCreditError,
     ToolError,
+    ToolPermissionError,
     ToolTimeoutError,
     ToolUnavailableError,
     run_tool,
 )
+from app.exports.backend import ExportBackendError
+from app.exports.catalog import ExportDenied, ExportInputError
+from app.exports.service import ExportLimitError
+from app.credits import CreditNotFound, InsufficientCredits
 
 
 router = APIRouter()
@@ -71,6 +78,9 @@ async def ask_policy_question(
     previous_question = next(
         (message.content for message in reversed(body.history) if message.role == "user"), None
     )
+    data_request = parse_data_request(body.question, previous_question)
+    if data_request is not None:
+        return await _answer_data_request(user, data_request)
     question = body.question[:1000]
     if previous_question and classify_question(question).status == "supported":
         question = rewrite_follow_up(question, previous_question)
@@ -99,11 +109,53 @@ async def ask_policy_question(
         raise HTTPException(status_code=503, detail="Policy search is unavailable") from error
     except ToolCallLimitError as error:
         raise HTTPException(status_code=429, detail="Too many requests") from error
+    except ToolPermissionError as error:
+        raise HTTPException(status_code=403, detail="You don't have access to this data") from error
     except ToolError as error:
         raise HTTPException(status_code=503, detail="Policy search failed") from error
 
     logger.debug("rag final_route=answer latency_ms=%.1f", (monotonic() - started) * 1000)
     return result
+
+
+async def _answer_data_request(user: Identity, request: DataRequest) -> dict:
+    if request.needs_filter:
+        return {"answer": "What credit amount should I use for 'low credits'?", "sources": []}
+    if request.format is None:
+        return {"answer": "Do you want this as Excel, PDF, CSV, or shown here?", "sources": []}
+    inputs = {"dataset": request.dataset, "filters": request.filters}
+    try:
+        counted = await run_tool(user, "count_export_rows", inputs)
+        if counted["count"] == 0:
+            return {"answer": "No results found for that filter.", "sources": []}
+        if request.format == "table" and counted["count"] > 50:
+            return {"answer": f"Found {counted['count']} rows. Please choose Excel, PDF, or CSV for a file.", "sources": []}
+        started = await run_tool(user, "create_export_job", {**inputs, "format": request.format})
+        if started["status"] == "too_many_rows":
+            return {"answer": f"Found {started['count']} rows. Please choose a file format.", "sources": []}
+        if started["status"] == "empty":
+            return {"answer": "No results found for that filter.", "sources": []}
+        await asyncio.sleep(0)
+        status = await run_tool(user, "get_export_status", {"job_id": started["job_id"]})
+    except (ExportDenied, ToolPermissionError):
+        return {"answer": "You don't have access to this data.", "sources": []}
+    except InsufficientCredits:
+        return {"answer": "You need more credits to create this export.", "sources": []}
+    except CreditNotFound:
+        return {"answer": "No credit account is available for your login.", "sources": []}
+    except ExportLimitError:
+        return {"answer": "The result exceeds the configured file row limit.", "sources": []}
+    except (ExportBackendError, ExportInputError, ToolTimeoutError):
+        return {"answer": "The export failed. Please try again.", "sources": []}
+
+    label = "table" if request.format == "table" else f"{request.format.upper()} file"
+    if status["status"] == "complete":
+        answer = f"Found {status['count']} rows. Your {label} is ready."
+    elif status["status"] == "failed":
+        answer = "The export failed. Please try again."
+    else:
+        answer = f"Found {status['count']} rows. Your {label} is being prepared."
+    return {"answer": answer, "sources": [], "export": {**status, "format": request.format}}
 
 
 def _identity_answer(user: Identity) -> str:
@@ -124,7 +176,9 @@ async def _complete_policy_answer(
         raise NoSupportedPolicyAnswer(result.get("message") if result.get("message") == "The HR policy knowledge base is empty." else "")
     matches = result["results"][:MAX_POLICY_PASSAGES]
     try:
-        generated = await generate_grounded_answer(question, matches)
+        generated = await generate_grounded_answer(
+            question, matches, tenant_id=user.company_id,
+        )
     except AnswerGenerationError as error:
         raise HTTPException(status_code=503, detail="Policy answer generation is unavailable") from error
 

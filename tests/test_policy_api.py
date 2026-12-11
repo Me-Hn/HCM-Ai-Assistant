@@ -34,6 +34,8 @@ USERS = {
         company_id="platform",
         role=Role.PRODUCT_OWNER,
     ),
+    Role.MANAGER: Identity(user_id="manager-leave-a", company_id="company-a", role=Role.MANAGER),
+    Role.HR: Identity(user_id="hr-a", company_id="company-a", role=Role.HR),
 }
 MANAGER_B = Identity(
     user_id="manager-b",
@@ -154,7 +156,7 @@ def test_upload_route_with_each_role(role: Role) -> None:
         files={"file": ("policy.docx", word_bytes("leave rules"), WORD_TYPE)},
     )
 
-    expected = 403 if role is Role.EMPLOYEE else 200
+    expected = 200 if role in {Role.CREDIT_MANAGER, Role.PRODUCT_OWNER} else 403
     assert response.status_code == expected, response.text
     if response.status_code == 200:
         assert response.json()["company_id"] == USERS[role].company_id
@@ -170,7 +172,7 @@ def test_activate_route_with_each_role(role: Role) -> None:
         f"/policies/{policy['id']}/activate",
     )
 
-    expected = 403 if role is Role.EMPLOYEE else 200
+    expected = 200 if role in {Role.CREDIT_MANAGER, Role.PRODUCT_OWNER} else 403
     assert response.status_code == expected, response.text
     if response.status_code == 200:
         assert response.json()["status"] == "active"
@@ -183,6 +185,9 @@ def test_list_route_with_each_role(role: Role) -> None:
 
     response = request_api(USERS[role], "GET", "/policies")
 
+    if role in {Role.MANAGER, Role.HR}:
+        assert response.status_code == 403
+        return
     assert response.status_code == 200
     assert response.json()
     assert all(
@@ -201,6 +206,9 @@ def test_download_route_with_each_role(role: Role) -> None:
         f"/policies/{policy['id']}/file",
     )
 
+    if role in {Role.MANAGER, Role.HR}:
+        assert response.status_code == 403
+        return
     assert response.status_code == 200
     assert response.content
     assert response.headers["content-type"].startswith(WORD_TYPE)

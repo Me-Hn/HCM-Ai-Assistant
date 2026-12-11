@@ -51,17 +51,21 @@ at 5 credits for existing callers. To change a price, edit that file; the
 intent-to-complexity mapping is separate in `app/credits/pricing.py`. To add an
 operation, map its intent and module there, then register and authorize its
 executor in `app/tools/runner.py`. An unregistered operation is never charged.
+Export prices and row limits are stored separately in the PostgreSQL
+`export_settings` table.
 
 The server classifies chat questions before choosing policy search. Clear
 policy questions use the Standard price; unrelated, ambiguous, and currently
 unsupported HCM operations return a safe response without running a tool or
 spending credits. The runner checks permissions and validated inputs, debits
-the employee's own balance under the mock connector lock before billable work,
-and refunds the exact debit if the tool or answer generation fails. A completed
-call keeps the debit. The ledger retains `charged` and `refunded` entries;
+an employee's own balance or a credit manager's company pool under the mock
+connector lock before billable work, and refunds the same credit source if the
+tool or answer generation fails. A completed call keeps the debit. The ledger
+records the funding source on `charged` and `refunded` entries;
 audit records capture the intent, module, complexity, and final usage status.
-The company pool is reduced when credits are assigned to an employee, so
-employee spending does not reduce that pool a second time. Reusing a request
+The company pool is reduced when credits are assigned to an employee or when a
+credit manager uses a billable tool. Employee spending does not reduce that
+pool a second time. Reusing a request
 ID in the internal charge function is idempotent. The chat API generates a new
 ID for each HTTP request, so a successful client retry is a new charge.
 For company allocations and employee assignments, callers can supply a UUID
@@ -74,6 +78,27 @@ owner can allocate credits to a company without a global balance check. A
 product-level source of available credits and its configured limit are an
 unresolved requirement; add and enforce that source before promising a capped
 allocation. Do not infer a cap from the sum of company pools or from demo data.
+
+## Tables and exports
+
+The chat supports list requests for `company_credits`, `employee_credits`,
+`leave_balances`, and `follow_up_leads`. It asks for a format when one is missing.
+Code checks the dataset permission and counts rows before building a table or
+file. The agent receives only the count, column names, job status, and link.
+Rows stay in the mock backend and the export builder. Tables show at most 50
+rows; larger results need CSV, Excel, or PDF. File limits and prices come from
+`export_settings`. A completed export is charged once. Failed builds do not
+charge; a failure after debit triggers a refund and an export audit event.
+
+The authenticated API exposes `POST /exports/count`, `POST /exports/jobs`,
+`GET /exports/jobs/{job_id}`, and `GET /exports/jobs/{job_id}/content`.
+The dashboard proxies status and downloads through its signed session. Links
+expire after 15 minutes. Jobs and file bytes are held in this process's memory,
+so a restart ends pending jobs and invalidates links. The mock backend provides
+fake JSON rows and test cases for no permission, zero rows, and slow responses.
+For the MVP, follow-up leads are visible to credit managers in their company
+and product owners across companies. Manager and HR leave exports require a
+matching credit account in the mock credit data before they can be charged.
 
 Gemini answer generation records provider, model, and reported token counts
 in a separate `provider_usage` audit event when available. Customer credits

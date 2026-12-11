@@ -3,7 +3,7 @@
 from app.connectors.base import CreditConnector
 
 
-# Prices live in mock_data/price_list.json. Keep this routing independent of amounts.
+# Most prices live in mock_data/price_list.json. Export prices use export_settings.
 INTENT_COMPLEXITY = {
     "get_leave_balance": "Simple",
     "get_employee_profile": "Simple",
@@ -11,7 +11,6 @@ INTENT_COMPLEXITY = {
     "get_policy_document": "Standard",
     "list_follow_up_leads": "Standard",
     "create_export_job": "Complex",
-    "get_export_status": "Simple",
     "start_policy_owner_workflow": "Complex",
     "request_approval": "Standard",
     "send_notification": "Simple",
@@ -24,7 +23,6 @@ INTENT_MODULE = {
     "get_policy_document": "hr_policies",
     "list_follow_up_leads": "employee_information",
     "create_export_job": "employee_information",
-    "get_export_status": "employee_information",
     "start_policy_owner_workflow": "hr_policies",
     "request_approval": "employee_information",
     "send_notification": "employee_information",
@@ -45,6 +43,8 @@ def complexity_for_intent(intent: str) -> str:
 def price_for_intent(connector: CreditConnector, intent: str) -> int:
     """Resolve a validated operation against the existing price list."""
 
+    if intent == "create_export_job":
+        raise UnknownIntent("Export prices come from export_settings")
     level = complexity_for_intent(intent)
     price = connector.get_price_list().get(level)
     if type(price) is not int or price <= 0:

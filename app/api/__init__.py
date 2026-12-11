@@ -8,12 +8,14 @@ from app.api.errors import (
     register_policy_error_handlers,
 )
 from app.api.policies import router as policy_router
+from app.api.exports import router as export_router
 
 __all__ = [
     "credit_router",
     "chat_router",
     "company_router",
     "policy_router",
+    "export_router",
     "register_credit_error_handlers",
     "register_policy_error_handlers",
 ]

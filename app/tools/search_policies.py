@@ -95,6 +95,7 @@ async def run(
         "results": [
             {
                 "text": match["text"],
+                "chunk_id": match.get("chunk_id"),
                 "source": {
                     "policy_id": match["policy_id"],
                     "policy_code": match.get("policy_code"),

@@ -231,6 +231,17 @@
   color: var(--ink-muted);
   font-size: 12px;
 }
+.export-attachment {
+  margin: 4px 0 12px;
+}
+.export-attachment p {
+  margin: 0 0 8px;
+  color: var(--ink-muted);
+  font-size: 14px;
+}
+.export-attachment [role="alert"] p {
+  color: #b42318;
+}
 .message-tools {
   display: flex;
   gap: 12px;

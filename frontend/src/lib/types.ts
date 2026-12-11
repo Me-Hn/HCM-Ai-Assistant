@@ -20,6 +20,17 @@ export interface ChatAnswer {
   answer: string;
   sources: ChatSource[];
   status?: string;
+  export?: ChatExport;
+}
+
+export interface ChatExport {
+  job_id: string;
+  status: "queued" | "complete" | "failed";
+  count: number;
+  format: "table" | "csv" | "excel" | "pdf";
+  download_url?: string;
+  expires_at?: string;
+  message?: string;
 }
 
 export interface CreditBalance {

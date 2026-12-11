@@ -48,6 +48,7 @@ def test_employee_allowed_and_forbidden_actions() -> None:
             Action.VIEW_CREDIT_PRICES,
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
+            Action.EXPORT_DATA,
         },
     )
 
@@ -69,6 +70,7 @@ def test_credit_manager_allowed_and_forbidden_actions() -> None:
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
             Action.VIEW_COMPANY_EMPLOYEES,
+            Action.EXPORT_DATA,
         },
     )
 
@@ -91,6 +93,7 @@ def test_product_owner_allowed_and_forbidden_actions() -> None:
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
             Action.VIEW_COMPANY_EMPLOYEES,
+            Action.EXPORT_DATA,
         },
     )
 
@@ -100,6 +103,11 @@ def test_credit_manager_cannot_access_another_company() -> None:
 
     assert same_company(user, "company-a")
     assert not same_company(user, "company-b")
+
+
+@pytest.mark.parametrize("role", [Role.MANAGER, Role.HR])
+def test_leave_export_roles_have_only_chat_and_export_access(role: Role) -> None:
+    assert_permissions(make_user(role), {Action.ASK_POLICY_QUESTION, Action.EXPORT_DATA})
 
 
 def test_product_owner_can_access_all_companies() -> None:

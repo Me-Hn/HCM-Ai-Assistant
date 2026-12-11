@@ -2,14 +2,17 @@
 {% block content %}
 <p class="eyebrow">Policy assistant</p>
 <h1>Chat</h1>
-<p class="lead">Ask about an active policy in your company, or ask “Who am I?” Identity questions are free; policy searches use credits and show a concise answer with its source.</p>
+<p class="lead">Ask about active policies or request a table, CSV, Excel, or PDF export of supported HCM data.</p>
 <section class="panel chat-panel" aria-label="Conversation">
   <div id="chat-messages" class="chat-messages" aria-live="polite">
     {% if question %}
     <div class="chat-turn user-turn"><strong>You</strong><p>{{ question }}</p></div>
     {% endif %}
     {% if reply %}
-    <div class="chat-turn assistant-turn"><strong>Assistant</strong><p>{{ reply.answer }}</p>
+    <div class="chat-turn assistant-turn"{% if reply.export %} data-export-job="{{ reply.export.job_id }}" data-export-format="{{ reply.export.format }}"{% endif %}><strong>Assistant</strong><p>{{ reply.answer }}</p>
+      {% if reply.export and reply.export.status == "complete" %}
+      <p><a href="/exports/jobs/{{ reply.export.job_id }}/content">{% if reply.export.format == "table" %}View table{% else %}Download {{ reply.export.format|upper }}{% endif %}</a></p>
+      {% endif %}
       {% for source in reply.sources %}
       <p class="chat-source">Source: {% if source.policy_id %}{{ source.policy_id }} — {% endif %}{{ source.policy_name }}, version {{ source.version }}{% if source.page_number %}, page {{ source.page_number }}{% endif %}</p>
       {% endfor %}
@@ -23,7 +26,7 @@
     <div class="chat-examples" aria-label="Example questions">
       <button type="button" data-example="What is the probation period?">Probation period</button>
       <button type="button" data-example="How many policies can I know through you?">Available policies</button>
-      <button type="button" data-example="How is daily salary calculated?">Daily salary</button>
+      <button type="button" data-example="Companies with less than 200 credits">Company credits</button>
     </div>
     <button class="button" type="submit">Send</button>
   </form>

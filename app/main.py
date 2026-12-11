@@ -12,6 +12,7 @@ from app.api import (
     chat_router,
     company_router,
     credit_router,
+    export_router,
     policy_router,
     register_credit_error_handlers,
     register_policy_error_handlers,
@@ -56,6 +57,7 @@ app.include_router(company_router)
 app.include_router(credit_router)
 app.include_router(policy_router)
 app.include_router(chat_router)
+app.include_router(export_router)
 register_credit_error_handlers(app)
 register_policy_error_handlers(app)
 

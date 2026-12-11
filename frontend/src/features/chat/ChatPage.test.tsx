@@ -5,11 +5,11 @@ import { AuthProvider, setManualIdentity } from "../../lib/auth";
 import { ChatPage } from "./ChatPage";
 
 const answer = { answer: "Recovered answer", sources: [] };
-function response(ok = true, status = 200) {
+function response(ok = true, status = 200, body: object = answer) {
   return {
     ok,
     status,
-    json: async () => (ok ? answer : { detail: "failure" }),
+    json: async () => (ok ? body : { detail: "failure" }),
   } as Response;
 }
 function showChat() {
@@ -112,5 +112,113 @@ describe("chat page", () => {
     expect(
       screen.getByRole("heading", { name: /How can I help/ }),
     ).toBeInTheDocument();
+  });
+
+  it("tracks an Excel export and downloads the completed file", async () => {
+    setManualIdentity({ role: "credit_manager", companyId: "company-a" });
+    const jobId = "123e4567-e89b-12d3-a456-426614174000";
+    const queued = {
+      answer: "Found 7 rows. Your EXCEL file is being prepared.",
+      sources: [],
+      export: { job_id: jobId, status: "queued", count: 7, format: "excel" },
+    };
+    const completed = {
+      job_id: jobId,
+      status: "complete",
+      count: 7,
+      download_url: `/exports/jobs/${jobId}/content`,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/chat/ask")
+          return Promise.resolve(response(true, 200, queued));
+        if (url === `/api/exports/jobs/${jobId}`)
+          return Promise.resolve(response(true, 200, completed));
+        if (url === `/api/exports/jobs/${jobId}/content`)
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            blob: async () => new Blob(["excel contents"]),
+            headers: {
+              get: () => 'attachment; filename="employee_credits.xlsx"',
+            },
+          } as unknown as Response);
+        throw new Error(`Unexpected URL: ${url}`);
+      }),
+    );
+    const createObjectURL = vi.fn(() => "blob:export-file");
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        expect(this.download).toBe("employee_credits.xlsx");
+      });
+
+    showChat();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask a question" }), {
+      target: { value: "Create an Excel file for employees below 200 credits" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(
+      await screen.findByText("Found 7 rows. Your EXCEL file is ready."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Download Excel" }));
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    const fileRequest = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) =>
+        String(url).endsWith(`/exports/jobs/${jobId}/content`),
+      );
+    expect(fileRequest?.[1]?.headers).toMatchObject({
+      Authorization: "Bearer credit-manager",
+    });
+    expect(
+      sessionStorage.getItem("hcm-chat-credit_manager-company-a-none"),
+    ).toContain('"status":"complete"');
+  });
+
+  it("shows when an export job is no longer available", async () => {
+    setManualIdentity({ role: "credit_manager", companyId: "company-a" });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          response(true, 200, {
+            answer: "Your EXCEL file is being prepared.",
+            sources: [],
+            export: {
+              job_id: "missing",
+              status: "queued",
+              count: 7,
+              format: "excel",
+            },
+          }),
+        )
+        .mockResolvedValueOnce(response(false, 404)),
+    );
+    showChat();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask a question" }), {
+      target: { value: "Create an Excel file" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(
+      await screen.findByText(
+        "Export is no longer available. Please request it again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Download Excel" }),
+    ).not.toBeInTheDocument();
   });
 });

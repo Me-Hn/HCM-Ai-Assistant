@@ -8,15 +8,26 @@ from typing import Any
 
 import httpx
 
+from app.cache.memory import MemoryCache, digest_key
 from app.config import get_settings
 
 
 logger = logging.getLogger(__name__)
 PROMPT = Path(__file__).with_name("rerank.txt").read_text()
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GENERATION_CONFIG = {"temperature": 0, "max_output_tokens": 160}
+_cache_settings = get_settings()
+_RERANK_CACHE: MemoryCache[list[int] | None] = MemoryCache(
+    name="rerank",
+    ttl_seconds=_cache_settings.rerank_cache_ttl_seconds,
+    max_entries=_cache_settings.rerank_cache_max_entries,
+    max_bytes=_cache_settings.rerank_cache_max_bytes,
+)
 
 
-async def rerank(question: str, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def rerank(
+    question: str, candidates: list[dict[str, Any]], *, tenant_id: str | None = None,
+) -> list[dict[str, Any]]:
     """Use Gemini as a reranker; preserve hybrid order when the call fails."""
 
     settings = get_settings()
@@ -43,9 +54,28 @@ async def rerank(question: str, candidates: list[dict[str, Any]]) -> list[dict[s
                 "required": ["ranking"],
             },
         },
-        "generation_config": {"temperature": 0, "max_output_tokens": 160},
+        "generation_config": GENERATION_CONFIG,
         "store": False,
     }
+    if tenant_id:
+        key = digest_key(
+            "rerank", tenant_id, payload,
+            [(item["chunk_id"], item["text"], item.get("policy_id"), item.get("version"))
+             for item in candidates],
+        )
+        ranking = (await _RERANK_CACHE.get_or_create(
+            key, lambda: _call_reranker(payload, ids, settings),
+            cache_if=lambda value: value is not None,
+        )).value
+    else:
+        ranking = await _call_reranker(payload, ids, settings)
+    if ranking is None:
+        return candidates
+    by_id = {candidate["chunk_id"]: candidate for candidate in candidates}
+    return [by_id[chunk_id] for chunk_id in ranking]
+
+
+async def _call_reranker(payload: dict[str, Any], ids: list[int], settings: Any) -> list[int] | None:
     for attempt in range(2):
         started = perf_counter()
         try:
@@ -63,15 +93,15 @@ async def rerank(question: str, candidates: list[dict[str, Any]]) -> list[dict[s
                 for part in step["content"] if part.get("type") == "text"
             )
             ranking = json.loads(output)["ranking"]
-            if len(ranking) != len(ids) or set(ranking) != set(ids):
+            if (not isinstance(ranking, list) or len(ranking) != len(ids)
+                or any(type(item) is not int for item in ranking) or set(ranking) != set(ids)):
                 raise ValueError("Reranker omitted or duplicated candidates")
-            by_id = {candidate["chunk_id"]: candidate for candidate in candidates}
             logger.info(
                 "rag reranker duration_seconds=%.3f outcome=success retried=%s",
                 perf_counter() - started, attempt > 0,
             )
             logger.debug("rag llm_ranking=%s", ranking)
-            return [by_id[chunk_id] for chunk_id in ranking]
+            return ranking
         except Exception as error:
             status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
             outcome = (
@@ -84,4 +114,4 @@ async def rerank(question: str, candidates: list[dict[str, Any]]) -> list[dict[s
                 perf_counter() - started, outcome, attempt > 0, attempt == 0,
                 type(error).__name__, status,
             )
-    return candidates
+    return None

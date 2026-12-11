@@ -31,8 +31,18 @@ class Settings(BaseSettings):
     gemini_embedding_timeout_seconds: float = Field(default=10.0, gt=0)
     gemini_generation_model: str = "gemini-3.5-flash-lite"
     gemini_generation_timeout_seconds: float = Field(default=20.0, gt=0)
+    embedding_cache_ttl_seconds: int = Field(default=604800, ge=0)
+    embedding_cache_max_entries: int = Field(default=512, ge=0)
+    embedding_cache_max_bytes: int = Field(default=32_000_000, ge=0)
+    rerank_cache_ttl_seconds: int = Field(default=86400, ge=0)
+    rerank_cache_max_entries: int = Field(default=512, ge=0)
+    rerank_cache_max_bytes: int = Field(default=4_000_000, ge=0)
+    answer_cache_ttl_seconds: int = Field(default=86400, ge=0)
+    answer_cache_max_entries: int = Field(default=256, ge=0)
+    answer_cache_max_bytes: int = Field(default=4_000_000, ge=0)
     tool_call_limit_per_request: int = Field(default=5, gt=0)
     tool_timeout_seconds: float = Field(default=35.0, gt=0)
+    export_backend_timeout_seconds: float = Field(default=1.5, gt=0)
 
     model_config = SettingsConfigDict(
         env_file=".env",

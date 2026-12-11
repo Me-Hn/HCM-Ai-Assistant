@@ -1,10 +1,15 @@
-import type { ChatHistoryMessage, ChatSource } from "../../lib/types";
+import type {
+  ChatExport,
+  ChatHistoryMessage,
+  ChatSource,
+} from "../../lib/types";
 
 export type Message = {
   id: string;
   role: "user" | "assistant" | "error";
   content: string;
   sources?: ChatSource[];
+  export?: ChatExport;
   question?: string;
   status?: number;
 };

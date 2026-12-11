@@ -1,18 +1,23 @@
 """Generate short policy answers from verified search results."""
 
+import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.cache.memory import MemoryCache, digest_key
 from app.config import get_settings
 
 
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+logger = logging.getLogger(__name__)
 MAX_POLICY_PASSAGES = 8
 SYSTEM_INSTRUCTION = Path(__file__).with_name("grounded_answer.txt").read_text()
+GENERATION_CONFIG = {"max_output_tokens": 350, "temperature": 0.1}
 RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -22,6 +27,7 @@ RESPONSE_SCHEMA = {
     },
     "required": ["supported", "answer", "source_ids"],
 }
+_cache_settings = get_settings()
 
 
 class AnswerGenerationError(RuntimeError):
@@ -32,12 +38,22 @@ class GroundedAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     supported: bool
-    answer: str = Field(max_length=1000)
+    answer: str = Field(max_length=2000)
     source_ids: list[int]
     provider_usage: dict[str, str | int] = Field(default_factory=dict, exclude=True)
 
 
-async def generate_grounded_answer(question: str, matches: list[dict[str, Any]]) -> GroundedAnswer:
+_ANSWER_CACHE = MemoryCache(
+    name="grounded_answer",
+    ttl_seconds=_cache_settings.answer_cache_ttl_seconds,
+    max_entries=_cache_settings.answer_cache_max_entries,
+    max_bytes=_cache_settings.answer_cache_max_bytes,
+)
+
+
+async def generate_grounded_answer(
+    question: str, matches: list[dict[str, Any]], *, tenant_id: str | None = None,
+) -> GroundedAnswer:
     """Ask Gemini to synthesize only the retrieved passages."""
 
     settings = get_settings()
@@ -70,9 +86,30 @@ async def generate_grounded_answer(question: str, matches: list[dict[str, Any]])
             "mime_type": "application/json",
             "schema": RESPONSE_SCHEMA,
         },
-        "generation_config": {"max_output_tokens": 350, "temperature": 0.1},
+        "generation_config": GENERATION_CONFIG,
         "store": False,
     }
+    if tenant_id:
+        key = digest_key(
+            "grounded_answer", tenant_id, payload,
+            [
+                (match.get("chunk_id"), match["source"].get("policy_id"),
+                 match["source"].get("version"), match["source"].get("page_number"))
+                for match in matches[:MAX_POLICY_PASSAGES]
+            ],
+        )
+        result = await _ANSWER_CACHE.get_or_create(
+            key, lambda: _generate_uncached(payload, model, len(passages), settings),
+            cache_if=lambda answer: answer.supported,
+            for_reuse=lambda answer: answer.model_copy(update={"provider_usage": {}}),
+        )
+        return result.value
+    return await _generate_uncached(payload, model, len(passages), settings)
+
+
+async def _generate_uncached(
+    payload: dict[str, Any], model: str, passage_count: int, settings: Any,
+) -> GroundedAnswer:
     try:
         for attempt in range(2):
             try:
@@ -91,6 +128,7 @@ async def generate_grounded_answer(question: str, matches: list[dict[str, Any]])
                     and error.response.status_code == 429
                 ):
                     raise
+                await asyncio.sleep(0.5)
         if not isinstance(interaction, dict):
             raise ValueError("Gemini returned an invalid interaction")
         if interaction.get("state", interaction.get("status")) != "completed":
@@ -104,6 +142,11 @@ async def generate_grounded_answer(question: str, matches: list[dict[str, Any]])
         )
         answer = GroundedAnswer.model_validate_json(output)
     except (httpx.HTTPError, KeyError, TypeError, ValueError, ValidationError) as error:
+        status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+        logger.warning(
+            "Gemini answer generation failed: error=%s status=%s",
+            type(error).__name__, status,
+        )
         raise AnswerGenerationError("Gemini answer generation failed") from error
 
     usage = interaction.get("usage")
@@ -121,6 +164,6 @@ async def generate_grounded_answer(question: str, matches: list[dict[str, Any]])
     if answer.supported:
         if not answer.answer.strip() or not answer.source_ids:
             raise AnswerGenerationError("Gemini returned an uncited answer")
-        if any(source_id not in range(1, len(passages) + 1) for source_id in answer.source_ids):
+        if any(source_id not in range(1, passage_count + 1) for source_id in answer.source_ids):
             raise AnswerGenerationError("Gemini cited an unknown passage")
     return answer

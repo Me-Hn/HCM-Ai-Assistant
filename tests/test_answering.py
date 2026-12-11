@@ -108,3 +108,54 @@ def test_generation_includes_eighth_policy_passage(monkeypatch):
     assert len(passages) == 8
     assert passages[-1]["text"] == "Policy section 8"
     assert answer.source_ids == [8]
+
+
+def test_generation_accepts_grounded_overview_longer_than_old_limit(monkeypatch):
+    overview = "This fictional policy covers annual, sick, and casual leave. " * 20
+    _mock_generation(monkeypatch, json.dumps({
+        "supported": True, "answer": overview, "source_ids": [1],
+    }))
+
+    answer = asyncio.run(answering.generate_grounded_answer("Summarize leave", MATCHES))
+    assert answer.answer == overview
+
+
+def test_generation_retries_transient_provider_failure(monkeypatch):
+    monkeypatch.setattr(answering, "get_settings", lambda: SimpleNamespace(
+        gemini_api_key=SecretStr("test-key"),
+        gemini_generation_model="gemini-3.5-flash-lite",
+        gemini_generation_timeout_seconds=20.0,
+    ))
+    calls = []
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr(answering.asyncio, "sleep", no_wait)
+
+    class Client:
+        def __init__(self, *, timeout):
+            assert timeout == 20.0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        async def post(self, url, *, headers, json):
+            calls.append(url)
+            request = httpx.Request("POST", url)
+            if len(calls) == 1:
+                return httpx.Response(503, json={"error": {"status": "UNAVAILABLE"}}, request=request)
+            return httpx.Response(200, json={
+                "state": "completed",
+                "steps": [{"type": "model_output", "content": [{
+                    "type": "text", "text": '{"supported":true,"answer":"Ten days.","source_ids":[1]}',
+                }]}],
+            }, request=request)
+
+    monkeypatch.setattr(answering.httpx, "AsyncClient", Client)
+    result = asyncio.run(answering.generate_grounded_answer("Sick leave?", MATCHES))
+    assert result.answer == "Ten days."
+    assert len(calls) == 2

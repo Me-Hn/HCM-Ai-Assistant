@@ -1,10 +1,16 @@
-"""Small mock of the HCM identity endpoint."""
+"""Small mock of HCM identity and export data endpoints."""
 
+import asyncio
+import json
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException, status
+from pydantic import BaseModel, Field
 
+from app.auth.service import Identity
 from app.connectors.mock import MockCreditConnector
+from app.exports.catalog import COLUMNS, ExportDenied, ExportInputError, validate_query
 
 
 app = FastAPI(title="Mock HCM Backend")
@@ -25,7 +31,22 @@ IDENTITIES = {
         "company_id": "platform",
         "role": "product_owner",
     },
+    "manager": {
+        "user_id": "manager-leave-a",
+        "company_id": "company-a",
+        "team_id": "team-a",
+        "role": "manager",
+    },
+    "hr": {
+        "user_id": "hr-a",
+        "company_id": "company-a",
+        "role": "hr",
+    },
 }
+
+
+class ExportQuery(BaseModel):
+    filters: dict[str, str | int] = Field(default_factory=dict)
 
 
 @app.get("/me")
@@ -90,3 +111,78 @@ def _read_bearer_token(authorization: str | None) -> str:
             detail="Authorization header must use a bearer token",
         )
     return token.strip()
+
+
+async def _export_rows(
+    dataset: str, filters: dict, authorization: str | None, mock_case: str | None,
+) -> list[dict]:
+    identity = Identity.model_validate(await me(authorization))
+    try:
+        clean_filters = validate_query(identity, dataset, filters)
+    except ExportDenied as error:
+        raise HTTPException(status_code=403, detail="No permission") from error
+    except ExportInputError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    if mock_case == "no_permission":
+        raise HTTPException(status_code=403, detail="No permission")
+    if mock_case == "slow_server":
+        await asyncio.sleep(2)
+    if mock_case == "zero_rows":
+        return []
+
+    connector = MockCreditConnector()
+    if dataset == "company_credits":
+        rows = [
+            {"company_id": item["id"], "company_name": item["name"], "credits": item["credit_pool"]}
+            for item in connector.list_companies()
+        ]
+    elif dataset == "employee_credits":
+        rows = [
+            {"employee_id": item["id"], "employee_name": item["name"], "credits": item["credit_balance"]}
+            for item in connector.list_company_employees(identity.company_id)
+            if item["role"] == "employee"
+        ]
+    else:
+        data_path = Path(__file__).resolve().parents[1] / "mock_data" / "export_rows.json"
+        rows = json.loads(data_path.read_text(encoding="utf-8"))[dataset]
+        if identity.role.value != "product_owner":
+            rows = [row for row in rows if row["company_id"] == identity.company_id]
+        if dataset == "leave_balances":
+            if identity.role.value == "employee":
+                rows = [row for row in rows if row["employee_id"] == identity.user_id]
+            elif identity.role.value == "manager":
+                rows = [row for row in rows if row["team_id"] == identity.team_id]
+
+    for key, value in clean_filters.items():
+        if key.endswith("_lt"):
+            column = key.removesuffix("_lt")
+            rows = [row for row in rows if row[column] < value]
+        elif key == "name_contains":
+            name_key = "company_name" if dataset == "company_credits" else "employee_name"
+            rows = [row for row in rows if value.casefold() in row[name_key].casefold()]
+        else:
+            rows = [row for row in rows if row[key].casefold() == value.casefold()]
+    return [{column: row[column] for column in COLUMNS[dataset]} for row in rows]
+
+
+@app.post("/exports/{dataset}/count")
+async def export_count(
+    dataset: str,
+    body: ExportQuery,
+    authorization: Annotated[str | None, Header()] = None,
+    x_mock_case: Annotated[str | None, Header()] = None,
+) -> dict:
+    rows = await _export_rows(dataset, body.filters, authorization, x_mock_case)
+    return {"count": len(rows), "columns": list(COLUMNS[dataset])}
+
+
+@app.post("/exports/{dataset}/rows")
+async def export_rows(
+    dataset: str,
+    body: ExportQuery,
+    authorization: Annotated[str | None, Header()] = None,
+    x_mock_case: Annotated[str | None, Header()] = None,
+) -> dict:
+    rows = await _export_rows(dataset, body.filters, authorization, x_mock_case)
+    return {"rows": rows}

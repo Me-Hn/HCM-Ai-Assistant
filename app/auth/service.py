@@ -2,7 +2,7 @@
 
 import httpx
 from fastapi import HTTPException, status
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, PrivateAttr, ValidationError
 
 from app.config import get_settings
 from app.auth.roles import Role
@@ -15,6 +15,13 @@ class Identity(BaseModel):
     company_id: str
     role: Role
     display_name: str | None = None
+    team_id: str | None = None
+    _backend_token: str | None = PrivateAttr(default=None)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Identity):
+            return NotImplemented
+        return self.model_dump() == other.model_dump()
 
 
 async def get_identity(
@@ -59,7 +66,9 @@ async def get_identity(
         )
 
     try:
-        return Identity.model_validate(response.json())
+        identity = Identity.model_validate(response.json())
+        identity._backend_token = token.strip()
+        return identity
     except (ValueError, ValidationError) as error:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

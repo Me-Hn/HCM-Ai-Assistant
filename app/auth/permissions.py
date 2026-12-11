@@ -1,24 +1,4 @@
-"""Role permissions for the HCM AI assistant.
-
-Permission table:
-
-| Action                 | Employee | Credit manager | Product owner |
-|------------------------|----------|----------------|---------------|
-| ask_policy_question    | yes      | yes            | yes           |
-| view_own_data          | yes      | yes            | yes           |
-| assign_credits         | no       | yes            | no            |
-| register_employee      | no       | yes            | no            |
-| register_company       | no       | no             | yes           |
-| give_company_credits   | no       | no             | yes           |
-| view_credit_pool       | no       | yes            | yes           |
-| view_credit_ledger     | yes      | yes            | yes           |
-| view_companies         | no       | no             | yes           |
-| view_credit_prices     | yes      | yes            | yes           |
-| manage_policies        | no       | yes            | yes           |
-| search_policies        | yes      | yes            | yes           |
-| read_policy_document   | yes      | yes            | yes           |
-| view_company_employees | no       | yes            | yes           |
-"""
+"""Server-owned role permissions for the HCM AI assistant."""
 
 from enum import StrEnum
 
@@ -41,6 +21,7 @@ class Action(StrEnum):
     SEARCH_POLICIES = "search_policies"
     READ_POLICY_DOCUMENT = "read_policy_document"
     VIEW_COMPANY_EMPLOYEES = "view_company_employees"
+    EXPORT_DATA = "export_data"
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
@@ -52,8 +33,11 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.VIEW_CREDIT_PRICES,
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
+            Action.EXPORT_DATA,
         }
     ),
+    Role.MANAGER: frozenset({Action.ASK_POLICY_QUESTION, Action.EXPORT_DATA}),
+    Role.HR: frozenset({Action.ASK_POLICY_QUESTION, Action.EXPORT_DATA}),
     Role.CREDIT_MANAGER: frozenset(
         {
             Action.ASK_POLICY_QUESTION,
@@ -67,6 +51,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
             Action.VIEW_COMPANY_EMPLOYEES,
+            Action.EXPORT_DATA,
         }
     ),
     Role.PRODUCT_OWNER: frozenset(
@@ -83,6 +68,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
             Action.VIEW_COMPANY_EMPLOYEES,
+            Action.EXPORT_DATA,
         }
     ),
 }

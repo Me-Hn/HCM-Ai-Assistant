@@ -15,6 +15,7 @@ from app.auth import Identity, Role
 from app.connectors.mock import ConnectorDataError, MockCreditConnector
 from app.credits import (
     AlreadyRefunded,
+    CreditNotFound,
     InsufficientCredits,
     InvalidAmount,
     PermissionDenied,
@@ -218,6 +219,59 @@ def test_charge_fails_without_enough_credits(
     assert connector.get_employee_balance("employee-a2")["balance"] == 0
     assert connector.get_ledger_entries() == []
     assert audit_events == []
+
+
+def test_credit_manager_without_personal_account_uses_company_pool(
+    credit_store: tuple[MockCreditConnector, list[dict[str, Any]]],
+) -> None:
+    connector, _ = credit_store
+    company = connector.register_company("New company")
+    connector.save_company_pool(company["id"], 5)
+    manager = user(f"dev-manager-{company['id']}", company["id"], Role.CREDIT_MANAGER)
+    request_id = uuid4()
+
+    assert connector.get_employee_balance(manager.user_id) is None
+    assert credit_rules.check_balance(manager, "Standard")
+    assert credit_rules.check_amount(manager, 5)
+    assert not credit_rules.check_amount(manager, 6)
+
+    charged = run(credit_rules.charge(
+        manager, "search_policies", "Standard", request_id=request_id,
+    ))
+    assert charged["funding_source"] == "company_pool"
+    assert charged["amount"] == 2
+    assert charged["balance_after"] == 3
+    assert connector.get_company(company["id"])["credit_pool"] == 3
+    assert run(credit_rules.charge(
+        manager, "search_policies", "Standard", request_id=request_id,
+    )) == charged
+    assert len(connector.get_ledger_entries()) == 1
+
+    refunded = run(credit_rules.refund(manager, charged["id"]))
+    assert refunded["funding_source"] == "company_pool"
+    assert refunded["balance_after"] == 5
+    assert connector.get_company(company["id"])["credit_pool"] == 5
+    with pytest.raises(AlreadyRefunded):
+        run(credit_rules.refund(manager, charged["id"]))
+
+
+def test_credit_manager_pool_is_checked_before_charging(
+    credit_store: tuple[MockCreditConnector, list[dict[str, Any]]],
+) -> None:
+    connector, _ = credit_store
+    manager = user("manager-a", "company-a", Role.CREDIT_MANAGER)
+    connector.save_company_pool("company-a", 1)
+    assert connector.get_employee_balance(manager.user_id)["balance"] == 0
+
+    with pytest.raises(InsufficientCredits):
+        run(credit_rules.charge(manager, "search_policies", "Standard"))
+    assert connector.get_company("company-a")["credit_pool"] == 1
+    assert connector.get_company("company-b")["credit_pool"] >= 0
+    assert connector.get_ledger_entries() == []
+
+    missing = user("dev-manager-missing", "missing", Role.CREDIT_MANAGER)
+    with pytest.raises(CreditNotFound):
+        run(credit_rules.charge(missing, "search_policies", "Standard"))
 
 
 def test_refund_works_once_only(

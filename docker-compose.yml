@@ -13,6 +13,7 @@ services:
       - ./db/migrations/001_create_audit_records.sql:/docker-entrypoint-initdb.d/01-audit.sql:ro
       - ./db/migrations/002_create_policy_tables.sql:/docker-entrypoint-initdb.d/02-policies.sql:ro
       - ./db/migrations/003_set_policy_embedding_dimensions.sql:/docker-entrypoint-initdb.d/03-policy-vector-size.sql:ro
+      - ./db/migrations/004_create_export_settings.sql:/docker-entrypoint-initdb.d/04-export-settings.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
@@ -23,7 +24,7 @@ services:
     build: .
     env_file:
       - .env
-    command: uvicorn mock_server.main:app --host 0.0.0.0 --port 9000 --reload
+    command: uvicorn mock_server.main:app --host 0.0.0.0 --port 9000 --reload --reload-dir /app/mock_server
     ports:
       - "9000:9000"
     volumes:
@@ -49,7 +50,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-hcm}:${POSTGRES_PASSWORD:-hcm_dev_password}@db:5432/${POSTGRES_DB:-hcm_ai}
       BACKEND_BASE_URL: http://mock_backend:9000
       DASHBOARD_ORIGIN: http://127.0.0.1:8080
-    command: sh -c "python -m scripts.migrate && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    command: sh -c "python -m scripts.migrate && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/app"
     ports:
       - "8000:8000"
     volumes:
@@ -78,7 +79,7 @@ services:
       - .env
     environment:
       AGENT_API_URL: http://agent:8000
-    command: uvicorn dashboard.main:app --host 0.0.0.0 --port 8080 --reload
+    command: uvicorn dashboard.main:app --host 0.0.0.0 --port 8080 --reload --reload-dir /app/dashboard
     ports:
       - "8080:8080"
     volumes:

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -13,7 +19,13 @@ import remarkGfm from "remark-gfm";
 import { Button } from "../../components/Button";
 import { apiRequest, ApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import type { ChatAnswer, ChatQuestion, ChatSource } from "../../lib/types";
+import type {
+  ChatAnswer,
+  ChatExport,
+  ChatQuestion,
+  ChatSource,
+} from "../../lib/types";
+import { ExportAttachment } from "./ExportAttachment";
 import { historyFor, readMessages, type Message } from "./chatState";
 import "./chat.css";
 
@@ -136,6 +148,33 @@ export function ChatPage() {
   const requestIdRef = useRef(0);
   const nearBottomRef = useRef(true);
 
+  const updateExport = useCallback(
+    (messageId: string, status: Omit<ChatExport, "format">) => {
+      setMessages((current) =>
+        current.map((message) => {
+          if (
+            message.id !== messageId ||
+            message.export?.job_id !== status.job_id
+          )
+            return message;
+          const label =
+            message.export.format === "table"
+              ? "table"
+              : `${message.export.format.toUpperCase()} file`;
+          return {
+            ...message,
+            content:
+              status.status === "complete"
+                ? `Found ${status.count} rows. Your ${label} is ready.`
+                : status.message || "The export failed. Please try again.",
+            export: { ...message.export, ...status },
+          };
+        }),
+      );
+    },
+    [],
+  );
+
   useEffect(() => {
     if (messages.length)
       sessionStorage.setItem(storageKey, JSON.stringify(messages));
@@ -189,6 +228,7 @@ export function ChatPage() {
             role: "assistant",
             content: reply.answer,
             sources: reply.sources,
+            export: reply.export,
           },
         ]);
     } catch (error) {
@@ -328,6 +368,13 @@ export function ChatPage() {
                               </ReactMarkdown>
                             </div>
                             <SourceChips sources={message.sources} />
+                            {message.export && (
+                              <ExportAttachment
+                                messageId={message.id}
+                                exportInfo={message.export}
+                                onStatus={updateExport}
+                              />
+                            )}
                             <div className="message-tools">
                               <button
                                 type="button"

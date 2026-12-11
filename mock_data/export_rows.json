@@ -1,0 +1,12 @@
+{
+  "leave_balances": [
+    {"company_id": "company-a", "team_id": "team-a", "employee_id": "employee-a1", "employee_name": "Employee A One", "leave_type": "annual", "balance": 8},
+    {"company_id": "company-a", "team_id": "team-a", "employee_id": "employee-a2", "employee_name": "Employee A Two", "leave_type": "annual", "balance": 4},
+    {"company_id": "company-b", "team_id": "team-b", "employee_id": "employee-b1", "employee_name": "Employee B One", "leave_type": "annual", "balance": 6}
+  ],
+  "follow_up_leads": [
+    {"company_id": "company-a", "employee_id": "employee-a1", "employee_name": "Employee A One", "status": "pending"},
+    {"company_id": "company-a", "employee_id": "employee-a2", "employee_name": "Employee A Two", "status": "open"},
+    {"company_id": "company-b", "employee_id": "employee-b1", "employee_name": "Employee B One", "status": "pending"}
+  ]
+}

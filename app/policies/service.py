@@ -306,7 +306,9 @@ async def search_policies(
 
     await ensure_embedding_column_size()
     queries = rewrite_queries(question)
-    query_vectors = await embed_texts(queries, input_type="question", embedder=embedder)
+    query_vectors = await embed_texts(
+        queries, input_type="question", embedder=embedder, tenant_id=user.company_id,
+    )
     settings = get_settings()
     logger.debug("rag rewritten_queries=%r threshold=%.3f", queries, settings.policy_similarity_cutoff)
     candidates: dict[int, PolicySearchResult] = {}
@@ -387,7 +389,7 @@ async def search_policies(
             unique.append(record)
             seen_text.add(normalized_text)
     logger.debug("rag retrieved=%s", [(row["chunk_id"], row["policy_code"], round(row["similarity"], 3), round(row["rerank_score"], 4)) for row in unique[:10]])
-    ranked = await rerank(question, unique[:10]) if embedder is None else unique[:10]
+    ranked = await rerank(question, unique[:10], tenant_id=user.company_id) if embedder is None else unique[:10]
     return ranked[:top_k]
 
 

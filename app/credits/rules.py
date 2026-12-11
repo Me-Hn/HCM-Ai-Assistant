@@ -156,8 +156,17 @@ def check_balance(user: Identity, price_level: str) -> bool:
 
     connector = get_credit_connector()
     price = _price(connector, price_level)
-    employee = _spendable_balance(connector, user)
-    return employee["balance"] >= price
+    balance, _ = _billable_balance(connector, user)
+    return balance >= price
+
+
+def check_amount(user: Identity, amount: int) -> bool:
+    """Check a server-configured price against the verified user's credit source."""
+
+    if type(amount) is not int or amount <= 0:
+        raise CreditError("Charge amount is invalid")
+    balance, _ = _billable_balance(get_credit_connector(), user)
+    return balance >= amount
 
 
 async def charge(
@@ -166,6 +175,7 @@ async def charge(
     price_level: str,
     *,
     request_id: UUID | None = None,
+    amount_override: int | None = None,
 ) -> LedgerEntry:
     """Atomically debit a fixed price; callers refund it if execution fails."""
 
@@ -174,13 +184,16 @@ async def charge(
     configured_level = INTENT_COMPLEXITY.get(action)
     if configured_level is None:
         raise CreditError("Operation has no configured credit price")
-    if price_level != configured_level:
+    export_override = action == "create_export_job" and amount_override is not None
+    if price_level != configured_level and not (export_override and price_level == "Standard"):
         raise CreditError("Operation price level does not match configured pricing")
+    if amount_override is not None and (not export_override or type(amount_override) is not int or amount_override <= 0):
+        raise CreditError("Operation price override is invalid")
 
     connector = get_credit_connector()
     with connector.transaction():
-        price = _price(connector, price_level)
-        employee = _spendable_balance(connector, user)
+        price = amount_override if export_override else _price(connector, price_level)
+        balance, funding_source = _billable_balance(connector, user)
         if request_id is not None:
             prior = next(
                 (entry for entry in connector.get_ledger_entries()
@@ -191,7 +204,8 @@ async def charge(
                 if (prior["user_id"] != user.user_id
                     or prior["company_id"] != user.company_id
                     or prior["amount"] != price
-                    or prior.get("intent") != action):
+                    or prior.get("intent") != action
+                    or prior.get("funding_source", "user_account") != funding_source):
                     raise CreditError("Request ID has already been used for a different charge")
                 if any(
                     entry["type"] == "refunded" and entry.get("charge_id") == prior["id"]
@@ -199,14 +213,14 @@ async def charge(
                 ):
                     raise CreditError("Request ID has already been refunded")
                 return prior
-        if employee["balance"] < price:
-            raise InsufficientCredits("Employee does not have enough credits")
+        if balance < price:
+            raise InsufficientCredits("The credit source does not have enough credits")
 
-        balance_after = employee["balance"] - price
-        connector.save_employee_balance(user.user_id, balance_after)
+        balance_after = balance - price
+        _save_billable_balance(connector, user, funding_source, balance_after)
         entry = _ledger_entry(
             movement_type="charged",
-            company_id=employee["company_id"],
+            company_id=user.company_id,
             user_id=user.user_id,
             amount=price,
             balance_after=balance_after,
@@ -214,12 +228,13 @@ async def charge(
         )
         entry["intent"] = action
         entry["complexity"] = price_level
+        entry["funding_source"] = funding_source
         if action in INTENT_MODULE:
             entry["module"] = INTENT_MODULE[action]
         try:
             connector.append_ledger_entry(entry)
         except Exception:
-            connector.save_employee_balance(user.user_id, employee["balance"])
+            _save_billable_balance(connector, user, funding_source, balance)
             raise
 
     try:
@@ -264,9 +279,20 @@ async def refund(
         ):
             raise AlreadyRefunded("Charge has already been refunded")
 
-        employee = _own_balance(connector, user)
-        balance_after = employee["balance"] + original["amount"]
-        connector.save_employee_balance(user.user_id, balance_after)
+        funding_source = original.get("funding_source", "user_account")
+        if funding_source == "company_pool":
+            if user.role is not Role.CREDIT_MANAGER:
+                raise PermissionDenied("Only a credit manager can refund a company pool charge")
+            company = connector.get_company(user.company_id)
+            if company is None:
+                raise CreditNotFound(f"Company '{user.company_id}' was not found")
+            balance = company["credit_pool"]
+        elif funding_source == "user_account":
+            balance = _own_balance(connector, user)["balance"]
+        else:
+            raise CreditError("Charge has an unknown credit source")
+        balance_after = balance + original["amount"]
+        _save_billable_balance(connector, user, funding_source, balance_after)
         entry = _ledger_entry(
             movement_type="refunded",
             company_id=user.company_id,
@@ -276,10 +302,11 @@ async def refund(
             request_id=request_id,
             charge_id=charge_id,
         )
+        entry["funding_source"] = funding_source
         try:
             connector.append_ledger_entry(entry)
         except Exception:
-            connector.save_employee_balance(user.user_id, employee["balance"])
+            _save_billable_balance(connector, user, funding_source, balance)
             raise
 
     await _audit_move(user, "refund", entry)
@@ -413,6 +440,34 @@ def _spendable_balance(
     if role is not Role.PRODUCT_OWNER and connector.get_company(user.company_id) is None:
         raise CreditNotFound("Company was not found for this credit account")
     return employee
+
+
+def _billable_balance(connector: CreditConnector, user: Identity) -> tuple[int, str]:
+    """Use the company pool for credit managers and personal credits for others."""
+
+    if user.role is Role.CREDIT_MANAGER:
+        account = connector.get_employee_balance(user.user_id)
+        if account is not None and (
+            account["company_id"] != user.company_id
+            or account["role"] != Role.CREDIT_MANAGER.value
+        ):
+            raise PermissionDenied("The credit account does not match the verified manager")
+        company = connector.get_company(user.company_id)
+        if company is None:
+            raise CreditNotFound(f"Company '{user.company_id}' was not found")
+        if company["credit_pool"] < 0:
+            raise CreditError("Company credit pool is invalid")
+        return company["credit_pool"], "company_pool"
+    return _spendable_balance(connector, user)["balance"], "user_account"
+
+
+def _save_billable_balance(
+    connector: CreditConnector, user: Identity, funding_source: str, balance: int,
+) -> None:
+    if funding_source == "company_pool":
+        connector.save_company_pool(user.company_id, balance)
+    else:
+        connector.save_employee_balance(user.user_id, balance)
 
 
 def _ledger_entry(

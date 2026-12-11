@@ -35,6 +35,37 @@
     return box;
   }
 
+  async function pollExport(box) {
+    const jobId = box.dataset.exportJob;
+    if (!jobId || box.querySelector("a")) return;
+    const path = `/exports/jobs/${jobId}`;
+    for (let attempt = 0; attempt < 180 && box.isConnected; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      try {
+        const response = await fetch(path, { credentials: "same-origin" });
+        if (!response.ok) throw new Error("status failed");
+        const status = await response.json();
+        if (status.status === "failed") {
+          box.querySelector("p").textContent = status.message || "The export failed. Please try again.";
+          return;
+        }
+        if (status.status === "complete") {
+          const link = document.createElement("a");
+          link.href = status.download_url;
+          link.textContent = box.dataset.exportFormat === "table" ? "View table" : `Download ${box.dataset.exportFormat.toUpperCase()}`;
+          const line = document.createElement("p");
+          line.append(link);
+          box.append(line);
+          box.querySelector("p").textContent = `Found ${status.count} rows. Your export is ready.`;
+          return;
+        }
+      } catch (_) {
+        box.querySelector("p").textContent = "Could not check the export status. Please try again.";
+        return;
+      }
+    }
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const question = questionInput.value.trim();
@@ -49,7 +80,7 @@
     }))));
     turn("You", question, "user-turn");
     questionInput.value = "";
-    const pending = turn("Assistant", "Searching active policies…", "assistant-turn");
+    const pending = turn("Assistant", "Working on your request…", "assistant-turn");
     try {
       const response = await fetch(form.action, {
         method: "POST",
@@ -66,6 +97,7 @@
       const error = html.querySelector(".alert.error");
       if (reply) {
         pending.replaceWith(reply);
+        pollExport(reply);
         history.push({ role: "user", content: question });
         history.push({ role: "assistant", content: reply.querySelector("p")?.textContent || "" });
         if (history.length > 4) history.splice(0, history.length - 4);

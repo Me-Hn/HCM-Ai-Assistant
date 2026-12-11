@@ -11,3 +11,5 @@ pytest
 pypdf
 python-docx
 python-multipart
+openpyxl
+reportlab

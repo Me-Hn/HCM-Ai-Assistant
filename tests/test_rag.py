@@ -72,7 +72,7 @@ def test_policy_questions_route_to_grounded_answer(
         }
         return await complete({"found": True, "results": [passage]}, uuid4())
 
-    async def generate(_question, matches):
+    async def generate(_question, matches, *, tenant_id=None):
         return GroundedAnswer(supported=True, answer=matches[0]["text"], source_ids=[1])
 
     monkeypatch.setattr(chat, "run_tool", search)

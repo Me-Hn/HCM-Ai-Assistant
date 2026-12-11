@@ -7,13 +7,20 @@ from typing import Any, Callable
 from uuid import uuid4
 
 import pytest
+import httpx
+from pydantic import SecretStr
 
+import app.agent.answering as answering
+import app.api.chat as chat
+import app.audit.middleware as audit_middleware
 import app.credits.rules as credit_rules
 import app.policies as policies
 import app.tools.runner as runner
+from app.cache.memory import MemoryCache
 from app.auth import Identity, Role
 from app.config import get_settings
 from app.connectors.mock import MockCreditConnector
+from app.main import app
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +111,71 @@ def test_runner_does_not_charge_when_tool_fails(
     ]
 
 
+def test_manager_policy_search_failure_refunds_company_pool(
+    tool_store: MockCreditConnector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company = tool_store.register_company("New company")
+    tool_store.save_company_pool(company["id"], 5)
+    manager = Identity(
+        user_id=f"dev-manager-{company['id']}",
+        company_id=company["id"], role=Role.CREDIT_MANAGER,
+    )
+
+    async def fail_search(*_: Any, **__: Any) -> list:
+        raise RuntimeError("tool failed")
+
+    monkeypatch.setattr(policies, "search_policies", fail_search)
+    with pytest.raises(RuntimeError, match="tool failed"):
+        run_tool(manager, "search_policies", {"question": "What is the probation period?"})
+
+    assert tool_store.get_employee_balance(manager.user_id) is None
+    assert tool_store.get_company(company["id"])["credit_pool"] == 5
+    assert [entry["funding_source"] for entry in tool_store.get_ledger_entries()] == [
+        "company_pool", "company_pool",
+    ]
+
+
+def test_manager_without_account_can_answer_policy_from_company_pool(
+    tool_store: MockCreditConnector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company = tool_store.register_company("New company")
+    tool_store.save_company_pool(company["id"], 5)
+    manager = Identity(
+        user_id=f"dev-manager-{company['id']}",
+        company_id=company["id"], role=Role.CREDIT_MANAGER,
+    )
+
+    async def search(*_: Any, **__: Any) -> list[dict[str, Any]]:
+        return [{
+            "text": "3. Probation Period: 3 months.",
+            "policy_id": "policy-1",
+            "policy_code": "HR-POL-01",
+            "policy_name": "Employment",
+            "version": 1,
+            "page_number": 2,
+            "similarity": 0.99,
+        }]
+
+    async def generate(*_: Any, **__: Any) -> answering.GroundedAnswer:
+        return answering.GroundedAnswer(
+            supported=True, answer="The probation period is 3 months.", source_ids=[1],
+        )
+
+    monkeypatch.setattr(policies, "search_policies", search)
+    monkeypatch.setattr(chat, "generate_grounded_answer", generate)
+    response = asyncio.run(chat.ask_policy_question(
+        chat.ChatQuestion(question="What is the probation period?"), manager,
+    ))
+
+    assert "3 months" in response["answer"]
+    assert response["sources"][0]["policy_id"] == "HR-POL-01"
+    assert tool_store.get_employee_balance(manager.user_id) is None
+    assert tool_store.get_company(company["id"])["credit_pool"] == 3
+    assert tool_store.get_ledger_entries()[0]["funding_source"] == "company_pool"
+
+
 def test_runner_does_not_run_without_enough_credits(
     tool_store: MockCreditConnector,
     monkeypatch: pytest.MonkeyPatch,
@@ -158,6 +230,62 @@ def test_runner_charges_exactly_once_after_success(
         "status": "completed", "module": "hr_policies", "intent": "search_policies",
         "complexity": "Standard", "customer_credits_charged": 2,
     }
+
+
+def test_cached_answer_still_charges_audits_and_requires_auth(
+    tool_store: MockCreditConnector,
+    monkeypatch: pytest.MonkeyPatch,
+    audit_events: list[dict[str, Any]],
+) -> None:
+    monkeypatch.setattr(answering, "_ANSWER_CACHE", MemoryCache(
+        ttl_seconds=100, max_entries=10, max_bytes=100_000,
+    ))
+    monkeypatch.setattr(get_settings(), "gemini_api_key", SecretStr("test-key"))
+    provider_calls = []
+
+    async def search(*_args, **_kwargs):
+        return [{
+            "chunk_id": 9, "text": "Annual leave is 20 days.",
+            "policy_id": "policy-one", "policy_code": "HR-POL-04",
+            "policy_name": "Leave", "version": 1, "page_number": 2,
+            "similarity": 0.99,
+        }]
+
+    async def generate(*_args):
+        provider_calls.append(1)
+        return answering.GroundedAnswer(
+            supported=True, answer="Annual leave is 20 days.", source_ids=[1],
+            provider_usage={"provider": "gemini", "total_tokens": 12},
+        )
+
+    async def record(**event):
+        audit_events.append(event)
+
+    monkeypatch.setattr(policies, "search_policies", search)
+    monkeypatch.setattr(answering, "_generate_uncached", generate)
+    monkeypatch.setattr(chat, "log_event", record)
+    monkeypatch.setattr(audit_middleware, "log_event", record)
+
+    question = chat.ChatQuestion(question="What is the annual leave policy?")
+    first = asyncio.run(chat.ask_policy_question(question, EMPLOYEE))
+    second = asyncio.run(chat.ask_policy_question(question, EMPLOYEE))
+    assert first == second
+    assert first["sources"][0]["version"] == 1
+    assert len(provider_calls) == 1
+    assert tool_store.get_employee_balance(EMPLOYEE.user_id)["balance"] == 6
+    assert [entry["type"] for entry in tool_store.get_ledger_entries()] == ["charged", "charged"]
+    assert len([event for event in audit_events if event["event_type"] == "credit_usage"]) == 2
+    assert len([event for event in audit_events if event["event_type"] == "tool_call"]) == 2
+    assert len([event for event in audit_events if event["event_type"] == "provider_usage"]) == 1
+
+    async def unauthenticated_request():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://app.test",
+        ) as client:
+            return await client.post("/chat/ask", json={"question": question.question})
+
+    assert asyncio.run(unauthenticated_request()).status_code == 401
+    assert len(provider_calls) == 1
 
 
 def test_identity_fields_in_inputs_are_ignored(

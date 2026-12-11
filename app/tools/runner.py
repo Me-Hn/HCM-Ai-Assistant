@@ -17,6 +17,9 @@ from app.credits import InsufficientCredits, charge, refund
 from app.credits.pricing import INTENT_MODULE, complexity_for_intent
 from app.tools import get_policy_document as document_tool
 from app.tools import search_policies as search_tool
+from app.tools import count_export_rows as count_export_tool
+from app.tools import create_export_job as create_export_tool
+from app.tools import get_export_status as export_status_tool
 
 
 ALLOWED_TOOL_NAMES = frozenset(
@@ -26,6 +29,7 @@ ALLOWED_TOOL_NAMES = frozenset(
         "search_policies",
         "get_policy_document",
         "list_follow_up_leads",
+        "count_export_rows",
         "create_export_job",
         "get_export_status",
         "start_policy_owner_workflow",
@@ -78,9 +82,28 @@ class ToolSpec:
     action: Action
     validate: Validator
     execute: Executor
+    billable: bool = True
 
 
 IMPLEMENTED_TOOLS = {
+    "count_export_rows": ToolSpec(
+        action=Action.EXPORT_DATA,
+        validate=count_export_tool.validate_inputs,
+        execute=count_export_tool.run,
+        billable=False,
+    ),
+    "create_export_job": ToolSpec(
+        action=Action.EXPORT_DATA,
+        validate=create_export_tool.validate_inputs,
+        execute=create_export_tool.run,
+        billable=False,
+    ),
+    "get_export_status": ToolSpec(
+        action=Action.EXPORT_DATA,
+        validate=export_status_tool.validate_inputs,
+        execute=export_status_tool.run,
+        billable=False,
+    ),
     "search_policies": ToolSpec(
         action=Action.SEARCH_POLICIES,
         validate=search_tool.validate_inputs,
@@ -111,7 +134,7 @@ async def run_tool(
         raise UnknownToolError("Tool is not allowed")
 
     spec = IMPLEMENTED_TOOLS.get(tool_name)
-    if spec is not None:
+    if spec is not None and spec.billable:
         price_level = complexity_for_intent(tool_name)
 
     settings = get_settings()
@@ -148,6 +171,21 @@ async def run_tool(
         if classification.intent != tool_name or classification.status not in {"supported", "catalog"}:
             await _audit_tool(user, request_id, tool_name, "denied", price_level)
             raise ToolInputError("Question is outside supported policy search")
+
+    if not spec.billable:
+        try:
+            async with asyncio.timeout(settings.tool_timeout_seconds):
+                output = await spec.execute(user, validated_inputs)
+            if complete is not None:
+                output = await complete(output, request_id)
+        except TimeoutError as error:
+            await _audit_tool(user, request_id, tool_name, "error", price_level)
+            raise ToolTimeoutError("Tool execution timed out") from error
+        except (Exception, asyncio.CancelledError):
+            await _audit_tool(user, request_id, tool_name, "error", price_level)
+            raise
+        await _audit_tool(user, request_id, tool_name, "success", price_level)
+        return output
 
     try:
         debit = await charge(user, tool_name, price_level, request_id=request_id)

@@ -10,7 +10,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -22,9 +22,11 @@ from dashboard.security import read_signed_value, sign_value
 BASE_DIRECTORY = Path(__file__).resolve().parent
 SESSION_COOKIE = "hcm_dashboard_session"
 CSRF_COOKIE = "hcm_dashboard_csrf"
-KNOWN_ROLES = {"employee", "credit_manager", "product_owner"}
+KNOWN_ROLES = {"employee", "manager", "hr", "credit_manager", "product_owner"}
 ROLE_LABELS = {
     "employee": "Employee",
+    "manager": "Manager",
+    "hr": "HR",
     "credit_manager": "Credit manager",
     "product_owner": "Product owner",
 }
@@ -538,6 +540,44 @@ def _register_routes(dashboard: FastAPI) -> None:
         return _render(
             request, "chat.html", identity=session.identity,
             page_title="Chat", question=question, reply=answer,
+        )
+
+    @dashboard.get("/exports/jobs/{job_id}")
+    async def export_status(request: Request, job_id: UUID) -> Response:
+        session = await _authenticated_session(request)
+        try:
+            upstream = await request_agent(
+                request, "GET", f"/exports/jobs/{job_id}", session.token,
+            )
+        except AgentUnavailable:
+            return JSONResponse({"detail": "Export service is unavailable"}, status_code=503)
+        try:
+            payload = upstream.json()
+        except ValueError:
+            return JSONResponse({"detail": "Export service is unavailable"}, status_code=503)
+        return JSONResponse(payload, status_code=upstream.status_code,
+                            headers={"Cache-Control": "no-store"})
+
+    @dashboard.get("/exports/jobs/{job_id}/content")
+    async def export_content(request: Request, job_id: UUID) -> Response:
+        session = await _authenticated_session(request)
+        try:
+            upstream = await request_agent(
+                request, "GET", f"/exports/jobs/{job_id}/content", session.token,
+            )
+        except AgentUnavailable:
+            return Response("Export service is unavailable", status_code=503)
+        if upstream.status_code != 200:
+            return Response("Export is unavailable", status_code=upstream.status_code)
+        return Response(
+            upstream.content,
+            media_type=upstream.headers.get("content-type", "application/octet-stream"),
+            headers={
+                "Content-Disposition": upstream.headers.get("content-disposition", "attachment"),
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'",
+            },
         )
 
     @dashboard.get("/settings", response_class=HTMLResponse)
