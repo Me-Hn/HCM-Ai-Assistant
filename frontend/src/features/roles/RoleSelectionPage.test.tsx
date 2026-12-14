@@ -142,9 +142,8 @@ describe("development identity flow", () => {
     );
 
     fireEvent.click(screen.getByRole("link", { name: "My Credits" }));
-    expect(await screen.findByText("10")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("link", { name: "Policies" }));
-    expect(await screen.findByText("Company B policy")).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Available credits: 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Policies" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Chat" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Ask a question" }), {
       target: { value: "Policy?" },

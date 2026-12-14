@@ -20,8 +20,12 @@ class Action(StrEnum):
     MANAGE_POLICIES = "manage_policies"
     SEARCH_POLICIES = "search_policies"
     READ_POLICY_DOCUMENT = "read_policy_document"
+    BROWSE_POLICY_LIBRARY = "browse_policy_library"
     VIEW_COMPANY_EMPLOYEES = "view_company_employees"
     EXPORT_DATA = "export_data"
+    VIEW_PROVIDER_USAGE = "view_provider_usage"
+    VIEW_COMPANY_USAGE = "view_company_usage"
+    MANAGE_MODEL_SETTINGS = "manage_model_settings"
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
@@ -29,7 +33,6 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
         {
             Action.ASK_POLICY_QUESTION,
             Action.VIEW_OWN_DATA,
-            Action.VIEW_CREDIT_LEDGER,
             Action.VIEW_CREDIT_PRICES,
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
@@ -45,12 +48,13 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.ASSIGN_CREDITS,
             Action.REGISTER_EMPLOYEE,
             Action.VIEW_CREDIT_POOL,
-            Action.VIEW_CREDIT_LEDGER,
             Action.VIEW_CREDIT_PRICES,
             Action.MANAGE_POLICIES,
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
+            Action.BROWSE_POLICY_LIBRARY,
             Action.VIEW_COMPANY_EMPLOYEES,
+            Action.VIEW_COMPANY_USAGE,
             Action.EXPORT_DATA,
         }
     ),
@@ -67,8 +71,11 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.MANAGE_POLICIES,
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
+            Action.BROWSE_POLICY_LIBRARY,
             Action.VIEW_COMPANY_EMPLOYEES,
             Action.EXPORT_DATA,
+            Action.VIEW_PROVIDER_USAGE,
+            Action.MANAGE_MODEL_SETTINGS,
         }
     ),
 }

@@ -178,6 +178,7 @@ async def _complete_policy_answer(
     try:
         generated = await generate_grounded_answer(
             question, matches, tenant_id=user.company_id,
+            request_id=request_id, user_id=user.user_id,
         )
     except AnswerGenerationError as error:
         raise HTTPException(status_code=503, detail="Policy answer generation is unavailable") from error

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="eyebrow">Product owner</p>
+<h1>{{ detail.company_name or 'Company credit usage' }}</h1>
+<p class="lead">{{ detail.credits_used or 0 }} credits used · {{ detail.operations or 0 }} employee operations</p>
+<p><a href="/owner/usage">Back to usage</a></p>
+<section class="panel"><h2>Employees</h2><div class="table-wrap"><table>
+  <thead><tr><th>Employee</th><th>Employee ID</th><th>Credits used</th><th>Operations</th><th>Model usage</th></tr></thead>
+  <tbody>{% for employee in detail.employees %}<tr>
+    <td>{{ employee.employee_name }}</td><td>{{ employee.employee_id }}</td>
+    <td>{{ employee.credits_used }}</td><td>{{ employee.operations }}</td>
+    <td>{% for model in employee.model_usage %}<div>{{ model.provider }} · {{ model.model_name or 'Unavailable' }}: {{ model.calls }} calls, {{ model.input_tokens }} input / {{ model.output_tokens }} output tokens</div>{% else %}No linked model calls{% endfor %}</td>
+  </tr>{% else %}<tr><td colspan="5">No employees belong to this company.</td></tr>{% endfor %}</tbody>
+</table></div></section>
+{% endblock %}

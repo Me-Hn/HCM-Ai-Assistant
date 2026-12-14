@@ -389,7 +389,9 @@ async def search_policies(
             unique.append(record)
             seen_text.add(normalized_text)
     logger.debug("rag retrieved=%s", [(row["chunk_id"], row["policy_code"], round(row["similarity"], 3), round(row["rerank_score"], 4)) for row in unique[:10]])
-    ranked = await rerank(question, unique[:10], tenant_id=user.company_id) if embedder is None else unique[:10]
+    ranked = await rerank(
+        question, unique[:10], tenant_id=user.company_id, user_id=user.user_id,
+    ) if embedder is None else unique[:10]
     return ranked[:top_k]
 
 
@@ -436,7 +438,7 @@ async def get_policy_document(
 async def list_policies(user: Identity) -> list[PolicyListItem]:
     """List policy versions from the verified user's own company."""
 
-    if not can(user, Action.READ_POLICY_DOCUMENT):
+    if not can(user, Action.BROWSE_POLICY_LIBRARY):
         raise PolicyPermissionDenied("You cannot list policies")
 
     settings = get_settings()

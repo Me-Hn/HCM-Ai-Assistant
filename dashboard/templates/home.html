@@ -10,7 +10,7 @@
     <h1>Keep your company ready.</h1><p>Follow your pool, employee balances, and policies in one place.</p>
     <a class="insight-hero-button" href="/credits">Manage credits &rarr;</a>
     {% elif identity.role == 'employee' %}
-    <h1>Your workspace, made simple.</h1><p>Check your credits, recent activity, and available policies at a glance.</p>
+    <h1>Your workspace, made simple.</h1><p>Check your balance and see how many policy searches it can cover.</p>
     <a class="insight-hero-button" href="/credits">View my credits &rarr;</a>
     {% else %}
     <h1>Welcome to your workspace.</h1><p>View the company policies available to your role.</p>
@@ -24,6 +24,11 @@
   <div><p class="eyebrow">Workspace overview</p><h2>Insights at a glance</h2><p>Based on the information your role can access.</p></div>
   <a class="insight-refresh" href="/">Refresh</a>
 </div>
+{% if identity.role in ['employee', 'credit_manager'] %}
+<p class="credit-indicator" role="status" aria-label="{% if identity.role == 'employee' %}Available credits{% else %}Company pool{% endif %}">
+  <span aria-hidden="true">●</span> {% if identity.role == 'employee' %}Available credits{% else %}Company pool{% endif %}: {{ credit_balance if credit_balance is not none else 'Unavailable' }}
+</p>
+{% endif %}
 
 {% if insights_ready and identity.role == 'product_owner' %}
 <div class="insight-grid">
@@ -44,6 +49,7 @@
     <div class="insight-ring" style="--coverage: {{ insights.coverage }}%" role="img" aria-label="{{ insights.coverage }}% of companies have at least 100 pool credits"><div><strong>{{ insights.coverage }}%</strong><span>covered</span></div></div>
     <p>{{ insights.companies - insights.low_pools }} of {{ insights.companies }} companies meet the 100 credit reference.</p>
     <a class="insight-link" href="/companies">Manage company pools &rarr;</a>
+    <a class="insight-link" href="/owner/credits">Credit history &rarr;</a>
   </section>
 </div>
 {% elif insights_ready and identity.role == 'credit_manager' %}
@@ -67,11 +73,10 @@
   </section>
 </div>
 {% elif insights_ready and identity.role == 'employee' %}
-<div class="insight-grid">
+<div class="insight-grid insight-grid-three">
   <div class="insight-stat violet"><span>My credit balance</span><strong>{{ insights.balance }}</strong><small>Available for eligible actions</small></div>
   <div class="insight-stat mint"><span>Standard searches</span><strong>{{ insights.searches if insights.searches is not none else '—' }}</strong><small>At the current Standard price</small></div>
-  <div class="insight-stat amber"><span>Credits used</span><strong>{{ insights.used }}</strong><small>Charges less refunds in your ledger</small></div>
-  <div class="insight-stat rose"><span>Active policies</span><strong>{{ insights.active_policies }}</strong><small>Available in your company</small></div>
+  <div class="insight-stat amber"><span>Standard search price</span><strong>{{ insights.price if insights.price is not none else '—' }}</strong><small>Credits per Standard policy search</small></div>
 </div>
 <div class="insight-panels">
   <section class="insight-panel insight-next">
@@ -82,8 +87,7 @@
     {% else %}<strong>Credits needed</strong><p>A Standard policy search currently costs {{ insights.price }} credits.</p>{% endif %}
     <a class="insight-link" href="/chat">Open policy assistant &rarr;</a>
   </section>
-  {% include "_insight_activity.html" %}
+  <section class="insight-panel insight-next"><h3>Need more credits?</h3><p class="insight-subtitle">Your company admin can assign credits to your account.</p><a class="insight-link" href="/credits">View my credits &rarr;</a></section>
 </div>
 {% endif %}
-{% if insights_ready and identity.role == 'credit_manager' %}{% include "_insight_activity.html" %}{% endif %}
 {% endblock %}

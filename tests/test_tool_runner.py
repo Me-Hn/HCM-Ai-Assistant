@@ -269,7 +269,7 @@ def test_cached_answer_still_charges_audits_and_requires_auth(
             "similarity": 0.99,
         }]
 
-    async def generate(*_args):
+    async def generate(*_args, **_kwargs):
         provider_calls.append(1)
         return answering.GroundedAnswer(
             supported=True, answer="Annual leave is 20 days.", source_ids=[1],
@@ -280,7 +280,7 @@ def test_cached_answer_still_charges_audits_and_requires_auth(
         audit_events.append(event)
 
     monkeypatch.setattr(policies, "search_policies", search)
-    monkeypatch.setattr(answering, "_generate_uncached", generate)
+    monkeypatch.setattr(answering, "_generate_routed", generate)
     monkeypatch.setattr(chat, "log_event", record)
     monkeypatch.setattr(audit_middleware, "log_event", record)
 

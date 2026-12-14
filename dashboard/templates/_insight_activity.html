@@ -1,6 +1,0 @@
-<section class="insight-panel insight-activity">
-  <h3>Recent credit activity</h3><p class="insight-subtitle">Your latest recorded credit movements</p>
-  <ul class="insight-list">{% for entry in insights.activity %}
-    <li><span class="insight-avatar" aria-hidden="true">↗</span><span><strong>{{ entry.label }}</strong><small>{{ entry.date }}</small></span><strong class="{% if entry.outgoing %}outgoing{% endif %}">{% if entry.outgoing %}−{% else %}+{% endif %}{{ entry.amount }}</strong></li>
-    {% else %}<li>No credit activity has been recorded yet.</li>{% endfor %}</ul>
-</section>

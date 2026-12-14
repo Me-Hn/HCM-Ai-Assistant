@@ -180,13 +180,14 @@ def test_activate_route_with_each_role(role: Role) -> None:
 
 @pytest.mark.parametrize("role", list(Role))
 def test_list_route_with_each_role(role: Role) -> None:
-    own_policy_for(USERS[role])
+    policy = own_policy_for(USERS[role])
     create_policy(MANAGER_B, name="Company B only")
 
     response = request_api(USERS[role], "GET", "/policies")
 
-    if role in {Role.MANAGER, Role.HR}:
+    if role in {Role.EMPLOYEE, Role.MANAGER, Role.HR}:
         assert response.status_code == 403
+        assert policy["name"] not in response.text
         return
     assert response.status_code == 200
     assert response.json()
@@ -206,8 +207,9 @@ def test_download_route_with_each_role(role: Role) -> None:
         f"/policies/{policy['id']}/file",
     )
 
-    if role in {Role.MANAGER, Role.HR}:
+    if role in {Role.EMPLOYEE, Role.MANAGER, Role.HR}:
         assert response.status_code == 403
+        assert policy["name"] not in response.text
         return
     assert response.status_code == 200
     assert response.content
@@ -218,7 +220,7 @@ def test_company_a_gets_404_for_company_b_policy() -> None:
     policy_b = create_policy(MANAGER_B)
 
     download = request_api(
-        USERS[Role.EMPLOYEE],
+        USERS[Role.CREDIT_MANAGER],
         "GET",
         f"/policies/{policy_b['id']}/file",
     )

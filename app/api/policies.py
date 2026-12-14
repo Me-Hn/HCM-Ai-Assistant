@@ -52,15 +52,17 @@ async def activate_policy_route(
 
 @router.get("/policies")
 async def list_policies_route(
-    user: Annotated[Identity, Depends(require(Action.READ_POLICY_DOCUMENT))],
+    response: Response,
+    user: Annotated[Identity, Depends(require(Action.BROWSE_POLICY_LIBRARY))],
 ) -> list[dict]:
+    response.headers["Cache-Control"] = "no-store"
     return await policies.list_policies(user)
 
 
 @router.get("/policies/{policy_id}/file")
 async def download_policy_route(
     policy_id: Annotated[UUID, Path()],
-    user: Annotated[Identity, Depends(require(Action.READ_POLICY_DOCUMENT))],
+    user: Annotated[Identity, Depends(require(Action.BROWSE_POLICY_LIBRARY))],
 ) -> Response:
     document = await policies.get_policy_document(user, str(policy_id))
     file_name = quote(document["file_name"], safe="")
@@ -69,5 +71,6 @@ async def download_policy_route(
         media_type=document["file_type"],
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{file_name}",
+            "Cache-Control": "no-store",
         },
     )

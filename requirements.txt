@@ -6,6 +6,7 @@ pgvector
 python-dotenv
 pydantic-settings
 httpx
+cryptography
 jinja2
 pytest
 pypdf

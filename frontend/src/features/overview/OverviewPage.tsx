@@ -23,7 +23,6 @@ import type {
   CompanyEmployee,
   CompanyPool,
   CreditBalance,
-  CreditLedgerEntry,
   Policy,
 } from "../../lib/types";
 import "./overview.css";
@@ -33,14 +32,11 @@ type AdminData = {
   role: "credit_manager";
   pools: CompanyPool[];
   employees: CompanyEmployee[];
-  ledger: CreditLedgerEntry[];
   policies: Policy[];
 };
 type EmployeeData = {
   role: "employee";
   balance: CreditBalance;
-  ledger: CreditLedgerEntry[];
-  policies: Policy[];
   prices: Record<string, number>;
 };
 type OverviewData = OwnerData | AdminData | EmployeeData;
@@ -58,21 +54,18 @@ async function loadOverview(role: Role, signal: AbortSignal): Promise<OverviewDa
     };
   }
   if (role === "credit_manager") {
-    const [pools, employees, ledger, policies] = await Promise.all([
+    const [pools, employees, policies] = await Promise.all([
       apiRequest<CompanyPool[]>("/credits/pool", options),
       apiRequest<CompanyEmployee[]>("/company/employees", options),
-      apiRequest<CreditLedgerEntry[]>("/credits/ledger", options),
       apiRequest<Policy[]>("/policies", options),
     ]);
-    return { role, pools, employees, ledger, policies };
+    return { role, pools, employees, policies };
   }
-  const [balance, ledger, policies, prices] = await Promise.all([
+  const [balance, prices] = await Promise.all([
     apiRequest<CreditBalance>("/credits/me", options),
-    apiRequest<CreditLedgerEntry[]>("/credits/ledger", options),
-    apiRequest<Policy[]>("/policies", options),
     apiRequest<Record<string, number>>("/credits/prices", options),
   ]);
-  return { role, balance, ledger, policies, prices };
+  return { role, balance, prices };
 }
 
 function MetricCard({
@@ -167,44 +160,7 @@ function OwnerInsights({ companies }: OwnerData) {
   );
 }
 
-function ActivityList({ entries, role }: { entries: CreditLedgerEntry[]; role: "credit_manager" | "employee" }) {
-  const recent = [...entries]
-    .sort((a, b) => b.time.localeCompare(a.time))
-    .slice(0, 5);
-  const labels: Record<string, string> = {
-    assigned: "Credits assigned",
-    given: "Company pool funded",
-    charged: "Credits used",
-    refunded: "Credits refunded",
-  };
-  return (
-    <section className="overview-panel overview-activity-panel">
-      <PanelHeading title="Recent credit activity" note="Your latest recorded credit movements" />
-      {recent.length ? (
-        <ul className="overview-activity-list">
-          {recent.map((entry) => {
-            const date = new Date(entry.time);
-            const displayDate = Number.isNaN(date.getTime())
-              ? entry.time
-              : new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short" }).format(date);
-            const isOut = entry.type === "charged" || (entry.type === "assigned" && role === "credit_manager");
-            return (
-              <li key={entry.id}>
-                <span className="overview-activity-icon" aria-hidden="true"><Activity size={17} /></span>
-                <span className="overview-activity-copy"><strong>{entry.type === "assigned" && role === "employee" ? "Credits received" : labels[entry.type] || entry.type}</strong><small>{displayDate}</small></span>
-                <span className={`overview-activity-amount ${isOut ? "overview-amount-out" : ""}`}>
-                  {isOut ? "−" : "+"}{number(entry.amount)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      ) : <EmptyState>No credit activity has been recorded yet.</EmptyState>}
-    </section>
-  );
-}
-
-function AdminInsights({ pools, employees, ledger, policies }: AdminData) {
+function AdminInsights({ pools, employees, policies }: AdminData) {
   const people = employees.filter((employee) => employee.role === "employee");
   const empty = people.filter((employee) => employee.credit_balance === 0).length;
   const pool = pools[0]?.credit_pool ?? 0;
@@ -252,28 +208,22 @@ function AdminInsights({ pools, employees, ledger, policies }: AdminData) {
           ) : <EmptyState>No employees are registered yet.</EmptyState>}
         </section>
       </div>
-      <ActivityList entries={ledger} role="credit_manager" />
     </>
   );
 }
 
-function EmployeeInsights({ balance, ledger, policies, prices }: EmployeeData) {
+function EmployeeInsights({ balance, prices }: EmployeeData) {
   const available = balance.balance;
   const standardPrice = prices.Standard;
   const searches = Number.isInteger(standardPrice) && standardPrice > 0
     ? Math.floor(available / standardPrice)
     : null;
-  const charged = ledger.filter((entry) => entry.type === "charged").reduce((sum, entry) => sum + entry.amount, 0);
-  const refunded = ledger.filter((entry) => entry.type === "refunded").reduce((sum, entry) => sum + entry.amount, 0);
-  const spent = Math.max(0, charged - refunded);
-
   return (
     <>
-      <div className="overview-metrics">
+      <div className="overview-metrics overview-metrics-three">
         <MetricCard label="My credit balance" value={number(available)} note="Available for eligible actions" Icon={Wallet} tone="violet" />
         <MetricCard label="Standard searches" value={searches === null ? "—" : number(searches)} note="At the current Standard price" Icon={Sparkles} tone="mint" />
-        <MetricCard label="Credits used" value={number(spent)} note="Charges less refunds in your ledger" Icon={Coins} tone="amber" />
-        <MetricCard label="Active policies" value={number(activePolicies(policies))} note="Available in your company" Icon={BookOpenText} tone="rose" />
+        <MetricCard label="Standard search price" value={searches === null ? "—" : number(standardPrice)} note="Credits per Standard policy search" Icon={Coins} tone="amber" />
       </div>
       <div className="overview-panels">
         <section className="overview-panel overview-runway-panel">
@@ -287,7 +237,10 @@ function EmployeeInsights({ balance, ledger, policies, prices }: EmployeeData) {
               : `A Standard policy search currently costs ${number(standardPrice)} credits.`}</p>
           <Link className="overview-text-link" to="/chat">Open policy assistant <ArrowUpRight size={16} /></Link>
         </section>
-        <ActivityList entries={ledger} role="employee" />
+        <section className="overview-panel overview-runway-panel">
+          <PanelHeading title="Need more credits?" note="Your company admin can assign credits to your account." />
+          <Link className="overview-text-link" to="/credits">View my credits <ArrowUpRight size={16} /></Link>
+        </section>
       </div>
     </>
   );
@@ -308,7 +261,7 @@ const heroCopy: Record<Role, { title: string; description: string; action: strin
   },
   employee: {
     title: "Your workspace, made simple.",
-    description: "Check your credits, recent activity, and available policies at a glance.",
+    description: "Check your balance and see how many policy searches it can cover.",
     action: "View my credits",
     actionPath: "/credits",
   },

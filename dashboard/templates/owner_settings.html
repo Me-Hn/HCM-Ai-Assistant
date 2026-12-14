@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="eyebrow">Owner controls</p>
+<h1>Model settings</h1>
+<p class="lead">Choose the global model and a separate policy answer model for any company. Optional Gemini policy reranking is a separate call. Strong and automatic fallback remain off for each company until enabled here.</p>
+
+<section class="panel"><h2>Company routing</h2>
+  <form method="get" action="/owner/settings">
+    <label>Company <select name="company_id" required>
+      <option value="">Select a company</option>
+      {% for company in settings_data.companies %}
+      <option value="{{ company.id }}" {% if selected_company_id == company.id %}selected{% endif %}>{{ company.name }}</option>
+      {% endfor %}
+    </select></label>
+    <button class="button secondary" type="submit">Open routing</button>
+  </form>
+  {% if routing_data %}
+  {% if routing_data.missing_tiers %}<p role="status">Not configured: {{ routing_data.missing_tiers | join(', ') }}</p>{% endif %}
+  <h3>Provider connections</h3>
+  {% for connection in routing_data.connections %}
+  <p>{{ connection.display_name }} · {{ connection.provider }} · key ending {{ connection.key_suffix }} · {{ connection.status }}</p>
+  <form method="post" action="/owner/settings/companies/{{ selected_company_id | urlencode }}/connections">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="connection_id" value="{{ connection.id }}">
+    <input type="hidden" name="provider" value="{{ connection.provider }}">
+    <label>Display name <input name="display_name" value="{{ connection.display_name }}" required maxlength="100"></label>
+    <label>New API key <input name="api_key" type="password" autocomplete="new-password" required></label>
+    <button class="button secondary" type="submit">Update key</button>
+  </form>
+  <form method="post" action="/owner/settings/companies/{{ selected_company_id | urlencode }}/connections/{{ connection.id }}/test">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Model ID for test <input name="model_name" required maxlength="200"></label>
+    <button class="button secondary" type="submit">Test Connection</button>
+  </form>
+  {% endfor %}
+  <h3>Add provider connection</h3>
+  <form method="post" action="/owner/settings/companies/{{ selected_company_id | urlencode }}/connections">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Provider <select name="provider" required>
+      <option value="groq">Groq</option><option value="gemini">Gemini</option>
+      <option value="qwen">Qwen</option><option value="openai_compatible">OpenAI compatible</option>
+    </select></label>
+    <label>Display name <input name="display_name" required maxlength="100"></label>
+    <label>API key <input name="api_key" type="password" autocomplete="new-password" required></label>
+    <button class="button secondary" type="submit">Save connection</button>
+  </form>
+  <h3>Model assignments</h3>
+  {% for tier in ['simple', 'medium', 'complex', 'fallback'] %}
+  {% set entries = routing_data.assignments | selectattr('tier', 'equalto', tier) | list %}
+  {% set assignment = entries[0] if entries else none %}
+  <form method="post" action="/owner/settings/companies/{{ selected_company_id | urlencode }}/routing/{{ tier }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <strong>{{ tier | capitalize }}</strong>
+    <label>Connection <select name="connection_id" required>
+      <option value="">Not configured</option>
+      {% for connection in routing_data.connections %}
+      <option value="{{ connection.id }}" {% if assignment and assignment.connection_id == connection.id %}selected{% endif %}>{{ connection.display_name }} ({{ connection.provider }})</option>
+      {% endfor %}
+    </select></label>
+    <label>Model ID <input name="model_name" value="{{ assignment.model_name if assignment else '' }}" required maxlength="200"></label>
+    {% if tier == 'fallback' %}
+    <label>Maximum complexity <select name="fallback_max_complexity" required>
+      <option value="">Select capability</option>
+      {% for capability in ['simple', 'medium', 'complex'] %}
+      <option value="{{ capability }}" {% if assignment and assignment.fallback_max_complexity == capability %}selected{% endif %}>{{ capability | capitalize }}</option>
+      {% endfor %}
+    </select></label>
+    {% endif %}
+    <button class="button secondary" type="submit">Save {{ tier }}</button>
+  </form>
+  {% endfor %}
+  {% endif %}
+</section>
+
+<div class="card-grid">
+{% for level in ['light', 'strong'] %}
+{% set active = settings_data.models | selectattr('level', 'equalto', level) | selectattr('active') | list %}
+{% set model = active[0] if active else none %}
+<section class="panel"><h2>{{ level | capitalize }} model</h2>
+  <form method="post" action="/owner/settings/models">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="level" value="{{ level }}">
+    <label>Provider <select name="provider" required>
+      <option value="groq" {% if model and model.provider == 'groq' %}selected{% endif %}>Groq</option>
+      <option value="qwen" {% if model and model.provider == 'qwen' %}selected{% endif %}>Qwen / OpenAI compatible</option>
+      <option value="openai_compatible" {% if model and model.provider == 'openai_compatible' %}selected{% endif %}>OpenAI compatible</option>
+      <option value="gemini" {% if model and model.provider == 'gemini' %}selected{% endif %}>Gemini</option>
+    </select></label>
+    <label>Model name <input name="model_name" required maxlength="200" value="{{ model.model_name if model else '' }}"></label>
+    <label>Input price per 1,000 tokens <input type="number" name="input_price_per_1k" min="0" step="0.00000001" value="{{ model.input_price_per_1k if model and model.input_price_per_1k is not none else '' }}"></label>
+    <label>Output price per 1,000 tokens <input type="number" name="output_price_per_1k" min="0" step="0.00000001" value="{{ model.output_price_per_1k if model and model.output_price_per_1k is not none else '' }}"></label>
+    <button class="button" type="submit">Save {{ level }} model</button>
+  </form>
+</section>
+{% endfor %}
+</div>
+
+{% set global_light_rows = settings_data.models | selectattr('level', 'equalto', 'light') | selectattr('active') | list %}
+{% set global_light = global_light_rows[0] if global_light_rows else none %}
+<section class="panel"><h2>Company models and switches</h2>
+{% for company in settings_data.companies %}
+{% set entries = settings_data.company_settings | selectattr('company_id', 'equalto', company.id) | list %}
+{% set switches = entries[0] if entries else none %}
+<form method="post" action="/owner/settings/companies/{{ company.id | urlencode }}/light-model" class="company-switches">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <strong>{{ company.name }}</strong>
+  <label>Policy answer model <select name="light_model_id">
+    <option value="" {% if not switches or switches.light_model_id is none %}selected{% endif %}>Global default{% if global_light %} ({{ global_light.provider }} · {{ global_light.model_name }}){% endif %}</option>
+    {% for choice in settings_data.models if choice.level == 'light' %}
+    <option value="{{ choice.id }}" {% if switches and switches.light_model_id == choice.id %}selected{% endif %}>{{ choice.provider }} · {{ choice.model_name }}{% if settings_data.provider_configured.get(choice.provider) == false %} · server key missing{% endif %}</option>
+    {% endfor %}
+  </select></label>
+  <button class="button secondary" type="submit">Save model</button>
+</form>
+<form method="post" action="/owner/settings/companies/{{ company.id | urlencode }}" class="company-switches">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <strong>{{ company.name }}</strong>
+  <label><input type="checkbox" name="strong_allowed" {% if switches and switches.strong_allowed %}checked{% endif %}> Strong allowed</label>
+  <label><input type="checkbox" name="auto_fallback" {% if switches and switches.auto_fallback %}checked{% endif %}> Automatic fallback</label>
+  <label><input type="checkbox" name="strong_for_personal_data" {% if switches and switches.strong_for_personal_data %}checked{% endif %}> Personal data on Strong</label>
+  <button class="button secondary" type="submit">Save</button>
+</form>
+{% else %}<p>No companies available.</p>{% endfor %}
+</section>
+{% endblock %}

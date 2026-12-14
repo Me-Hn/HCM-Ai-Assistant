@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="eyebrow">Credits</p>
+<h1>Credit history</h1>
+<p><a href="/companies">Manage company credits</a></p>
+<form method="get" class="filter-form">
+  <label>Company ID <input name="company_id" value="{{ filters.company_id }}"></label>
+  <label>User ID <input name="user_id" value="{{ filters.user_id }}"></label>
+  <label>From <input name="date_from" type="date" value="{{ filters.date_from }}"></label>
+  <label>To <input name="date_to" type="date" value="{{ filters.date_to }}"></label>
+  <button class="button" type="submit">Filter</button>
+</form>
+<section class="panel">
+{% if entries %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Time</th><th>Type</th><th>Company</th><th>User</th><th>Amount</th><th>Balance after</th></tr></thead>
+  <tbody>{% for entry in entries %}<tr><td>{{ entry.time }}</td><td>{{ entry.type }}</td><td>{{ entry.company_id }}</td><td>{{ entry.user_id }}</td><td>{{ entry.amount }}</td><td>{{ entry.balance_after }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="muted">No credit moves match these filters.</p>{% endif %}
+</section>
+{% endblock %}

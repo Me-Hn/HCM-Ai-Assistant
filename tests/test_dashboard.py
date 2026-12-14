@@ -51,6 +51,38 @@ def _agent_handler(request: httpx.Request) -> httpx.Response:
 
     path = request.url.path
     role = identity["role"]
+    if path.startswith("/owner/usage"):
+        if role != "product_owner":
+            return httpx.Response(403)
+        if path == "/owner/usage/credits/company-a":
+            return httpx.Response(200, json={"company_id": "company-a", "company_name": "Acme",
+                "credits_used": 7, "operations": 1, "employees": [{"employee_id": "employee-a1",
+                "employee_name": "Alice", "credits_used": 7, "operations": 1,
+                "model_usage": [{"provider": "groq", "model_name": "model-a", "calls": 1,
+                "input_tokens": 12, "output_tokens": 3}]}]})
+        if path == "/owner/usage/credits":
+            return httpx.Response(200, json=[{"company_id": "company-a", "company_name": "Acme",
+                "credits_used": 7, "operations": 1, "employee_count": 1}])
+        if path.endswith("/summary"):
+            return httpx.Response(200, json={"totals": {
+                "calls": 1, "total_tokens": 12, "cost_estimate": "0.01",
+                "light_calls": 1, "strong_calls": 0,
+            }, "by_model_company_day": []})
+        if path.endswith("/alerts"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"items": [{
+            "created_at": "2026-12-12T00:00:00Z", "company_id": "company-a",
+            "task_type": "policy_question", "level": "light", "provider": "qwen",
+            "model_name": "provider-version", "total_tokens": 12,
+            "cost_estimate": "0.01", "success": True, "fallback_used": False,
+        }], "total": 1, "page": 1, "page_size": 50})
+    if path == "/owner/settings":
+        if role != "product_owner":
+            return httpx.Response(403)
+        return httpx.Response(200, json={"models": [], "company_settings": [],
+                                         "companies": [{"id": "company-a", "name": "Company A"}]})
+    if path.startswith("/owner/settings/"):
+        return httpx.Response(200 if role == "product_owner" else 403, json={})
     if path == "/me":
         return httpx.Response(200, json=identity)
     if path == "/dev/companies":
@@ -271,12 +303,72 @@ def test_employee_sees_only_employee_navigation_and_pages() -> None:
         assert 'href="/companies"' not in home.text
         assert "Chat" in home.text and "Admin settings" in home.text
         assert (await client.get("/credits")).status_code == 200
-        policies = await client.get("/policies")
-        assert "Upload a draft" not in policies.text
-        assert "Download" not in policies.text
-        assert "View only" in policies.text
+        assert 'href="/policies"' not in home.text
+        assert (await client.get("/policies")).status_code == 403
+        assert (await client.get("/policies/11111111-1111-1111-1111-111111111111/download")).status_code == 403
+        assert "ledger" not in (await client.get("/credits")).text.lower()
         assert (await client.get("/companies")).status_code == 403
     _run(flow)
+
+
+def test_model_usage_page_is_owner_only() -> None:
+    async def employee(client: httpx.AsyncClient) -> None:
+        await _login(client, "secret-employee-token")
+        assert (await client.get("/owner/usage")).status_code == 403
+        assert (await client.get("/owner/usage/credits/company-a")).status_code == 403
+    _run(employee)
+
+    async def owner(client: httpx.AsyncClient) -> None:
+        await _login(client, "secret-owner-token")
+        page = await client.get("/owner/usage")
+        assert page.status_code == 200
+        assert "provider-version" in page.text
+        assert "Credit and model usage" in page.text
+        assert "0.01" in page.text
+        assert "Acme" in page.text
+        assert 'href="/owner/usage/credits/company-a"' in page.text
+        detail = await client.get("/owner/usage/credits/company-a")
+        assert detail.status_code == 200
+        assert "Alice" in detail.text and "model-a" in detail.text
+    _run(owner)
+
+
+def test_credit_history_page_is_owner_only() -> None:
+    async def employee(client: httpx.AsyncClient) -> None:
+        await _login(client, "secret-employee-token")
+        response = await client.get("/owner/credits")
+        assert response.status_code == 403
+        assert "move-1" not in response.text
+    _run(employee)
+
+    async def manager(client: httpx.AsyncClient) -> None:
+        await _login(client, "secret-manager-token")
+        assert (await client.get("/owner/credits")).status_code == 403
+    _run(manager)
+
+    async def owner(client: httpx.AsyncClient) -> None:
+        await _login(client, "secret-owner-token")
+        response = await client.get("/owner/credits")
+        assert response.status_code == 200
+        assert "product-owner" in response.text
+        assert "assigned" in response.text
+    _run(owner)
+
+
+def test_model_settings_page_is_owner_only() -> None:
+    async def employee(client: httpx.AsyncClient) -> None:
+        await _login(client, "secret-employee-token")
+        assert (await client.get("/owner/settings")).status_code == 403
+    _run(employee)
+
+    async def owner(client: httpx.AsyncClient) -> None:
+        await _login(client, "secret-owner-token")
+        page = await client.get("/owner/settings")
+        assert page.status_code == 200
+        assert "Light model" in page.text
+        assert "Policy answer model" in page.text
+        assert "Strong allowed" in page.text
+    _run(owner)
 
 
 def test_credit_manager_sees_company_credit_and_policy_management_pages() -> None:
@@ -293,6 +385,7 @@ def test_credit_manager_sees_company_credit_and_policy_management_pages() -> Non
         assert "Assign credits" in credits.text
         assert "Register employee" in credits.text
         assert "Employee A One" in credits.text
+        assert "Company ledger" not in credits.text
         assert "Upload a draft" in (await client.get("/policies")).text
         assert (await client.get("/companies")).status_code == 403
     _run(flow)
@@ -476,7 +569,7 @@ def test_token_never_appears_in_rendered_pages() -> None:
     token = "secret-manager-token"
     async def flow(client: httpx.AsyncClient) -> None:
         await _login(client, token)
-        for path in ("/", "/credits", "/policies", "/chat", "/settings"):
+        for path in ("/", "/credits", "/chat", "/settings"):
             response = await client.get(path)
             assert response.status_code == 200
             assert token not in response.text

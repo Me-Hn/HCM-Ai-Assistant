@@ -9,6 +9,7 @@ import pytest
 
 from app.config import get_settings
 import app.policies.rerank as reranker
+from app.cache.memory import MemoryCache
 
 
 def test_reranker_timeout_retries_then_preserves_bm25_order(
@@ -93,3 +94,46 @@ def test_reranker_retries_rate_limit_and_uses_successful_ranking(
     assert len(calls) == 2
     assert "outcome=rate_limited retried=False will_retry=True" in calls[0]
     assert "outcome=success retried=True" in calls[1]
+
+
+def test_reranker_records_gemini_usage_once_for_a_cached_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("test-key"))
+    monkeypatch.setattr(settings, "rag_llm_rerank", True)
+    monkeypatch.setattr(settings, "rag_rerank_timeout_seconds", 10.0)
+    monkeypatch.setattr(settings, "tool_timeout_seconds", 35.0)
+    monkeypatch.setattr(reranker, "_RERANK_CACHE", MemoryCache(
+        ttl_seconds=100, max_entries=10, max_bytes=100_000,
+    ))
+    records = []
+
+    async def record(item):
+        records.append(item)
+
+    monkeypatch.setattr(reranker, "record_usage", record)
+    real_client = httpx.AsyncClient
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, request=request, json={
+            "model": "gemini-revision", "usage": {
+                "total_input_tokens": 42, "total_output_tokens": 6, "total_tokens": 48,
+            },
+            "steps": [{"type": "model_output", "content": [
+                {"type": "text", "text": '{"ranking": [2, 1]}'},
+            ]}],
+        })
+
+    monkeypatch.setattr(reranker.httpx, "AsyncClient", lambda *, timeout: real_client(
+        timeout=timeout, transport=httpx.MockTransport(respond),
+    ))
+    candidates = [{"chunk_id": 1, "text": "first"}, {"chunk_id": 2, "text": "second"}]
+    for _ in range(2):
+        assert [item["chunk_id"] for item in asyncio.run(reranker.rerank(
+            "distinct policy question", candidates, tenant_id="company-a", user_id="employee-a",
+        ))] == [2, 1]
+    assert len(records) == 1
+    row = records[0]
+    assert (row.company_id, row.provider, row.model_name) == ("company-a", "gemini", "gemini-revision")
+    assert (row.input_tokens, row.output_tokens, row.total_tokens) == (42, 6, 48)

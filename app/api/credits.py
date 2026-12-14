@@ -1,9 +1,10 @@
 """HTTP routes for viewing and distributing credits."""
 
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Path, Request
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.auth import Action, Identity, require
@@ -63,33 +64,49 @@ async def assign_credits_route(
     user: Annotated[Identity, Depends(require(Action.ASSIGN_CREDITS))],
     idempotency_key: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
-    return await assign_credits(
+    await assign_credits(
         user,
         body.employee_id,
         body.amount,
         request_id=idempotency_key or request.state.request_id,
     )
+    return {"status": "assigned"}
 
 
 @router.get("/credits/me")
 async def own_balance_route(
+    response: Response,
     user: Annotated[Identity, Depends(require(Action.VIEW_OWN_DATA))],
 ) -> dict:
+    response.headers["Cache-Control"] = "no-store"
     return get_own_balance(user)
 
 
 @router.get("/credits/pool")
 async def company_pool_route(
+    response: Response,
     user: Annotated[Identity, Depends(require(Action.VIEW_CREDIT_POOL))],
 ) -> list[dict]:
+    response.headers["Cache-Control"] = "no-store"
     return get_company_pools(user)
 
 
 @router.get("/credits/ledger")
 async def credit_ledger_route(
+    response: Response,
     user: Annotated[Identity, Depends(require(Action.VIEW_CREDIT_LEDGER))],
+    company_id: Annotated[str | None, Query(max_length=200)] = None,
+    user_id: Annotated[str | None, Query(max_length=200)] = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> list[dict]:
-    return get_credit_ledger(user)
+    response.headers["Cache-Control"] = "no-store"
+    entries = get_credit_ledger(user)
+    return [entry for entry in entries if
+            (company_id is None or entry["company_id"] == company_id)
+            and (user_id is None or entry["user_id"] == user_id)
+            and (date_from is None or entry["time"][:10] >= date_from.isoformat())
+            and (date_to is None or entry["time"][:10] <= date_to.isoformat())]
 
 
 @router.get("/admin/companies")

@@ -163,6 +163,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
+.overview-metrics-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .overview-metric {
   min-width: 0;
   min-height: 194px;

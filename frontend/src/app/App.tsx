@@ -10,14 +10,22 @@ import { CompaniesPage } from "../features/companies/CompaniesPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { PoliciesPage } from "../features/policies/PoliciesPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
+import { UsageInsightsPage } from "../features/usage/UsageInsightsPage";
+import { CompanyUsagePage } from "../features/usage/CompanyUsagePage";
+import { CompanyModelsPage } from "../features/models/CompanyModelsPage";
+import { OwnerCreditsPage } from "../features/credits/OwnerCreditsPage";
 
 const pages = {
   "/overview": <OverviewPage />,
   "/companies": <CompaniesPage />,
   "/credits": <CreditsPage />,
+  "/usage": <CompanyUsagePage />,
   "/policies": <PoliciesPage />,
   "/chat": <ChatPage />,
   "/settings": <SettingsPage />,
+  "/owner/usage": <UsageInsightsPage />,
+  "/owner/credits": <OwnerCreditsPage />,
+  "/owner/settings": <CompanyModelsPage />,
 };
 
 export function App() {
@@ -34,7 +42,7 @@ export function App() {
               !auth ? (
                 <Navigate to="/" replace />
               ) : (
-                <AppLayout chat={path === "/chat"}>
+                <AppLayout chat={path === "/chat"} showCreditIndicator={allowedPages[auth.role].includes(path)} showLowCreditBanner={allowedPages[auth.role].includes(path)}>
                   {allowedPages[auth.role].includes(path) ? (
                     pages[path]
                   ) : (

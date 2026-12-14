@@ -217,7 +217,7 @@ def test_chat_uses_verified_identity_and_cites_policy(monkeypatch: pytest.Monkey
         return await complete(result, uuid4()) if complete else result
 
     monkeypatch.setattr(chat, "run_tool", search)
-    async def generate(question, matches, *, tenant_id=None):
+    async def generate(question, matches, *, tenant_id=None, request_id=None, user_id=None):
         assert question == "What is my leave?"
         assert tenant_id == USER.company_id
         assert matches[0]["text"] == "Employees receive 20 days of annual leave."
@@ -376,7 +376,7 @@ def test_chat_passes_long_policy_to_generator_and_returns_short_answer(
         return await complete(result, uuid4()) if complete else result
 
     monkeypatch.setattr(chat, "run_tool", search)
-    async def generate(question, matches, *, tenant_id=None):
+    async def generate(question, matches, *, tenant_id=None, request_id=None, user_id=None):
         assert question == "Give me Sick leave policy."
         assert "A medical certificate is required" in matches[0]["text"]
         return answering.GroundedAnswer(
@@ -411,7 +411,7 @@ def test_chat_passes_all_eight_policy_sections_for_overview(
         assert inputs["top_k"] == 8
         return await complete({"found": True, "results": sections}, uuid4())
 
-    async def generate(_question, matches, *, tenant_id=None):
+    async def generate(_question, matches, *, tenant_id=None, request_id=None, user_id=None):
         assert len(matches) == 8
         assert matches[-1]["text"] == sections[-1]["text"]
         return answering.GroundedAnswer(
@@ -434,7 +434,7 @@ def test_chat_rejects_unrelated_retrieved_passage(monkeypatch: pytest.MonkeyPatc
         }]}
         return await complete(result, uuid4()) if complete else result
 
-    async def generate(_question, _matches, *, tenant_id=None):
+    async def generate(_question, _matches, *, tenant_id=None, request_id=None, user_id=None):
         return answering.GroundedAnswer(supported=False, answer="", source_ids=[])
 
     monkeypatch.setattr(chat, "run_tool", search)
@@ -496,7 +496,7 @@ def test_chat_records_provider_usage_with_credit_request_id(
             "source": {"policy_name": "Leave", "version": 1, "page_number": 1},
         }]}, request_id)
 
-    async def generate(_question, _matches, *, tenant_id=None):
+    async def generate(_question, _matches, *, tenant_id=None, request_id=None, user_id=None):
         return answering.GroundedAnswer(
             supported=True, answer="Annual leave is 20 days.", source_ids=[1],
             provider_usage={"provider": "gemini", "model": "test-model", "total_tokens": 12},

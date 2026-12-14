@@ -39,6 +39,7 @@ SAFE_MESSAGES = {
     "not_found": "The requested item was not found.",
     "service_unavailable": "The service could not complete the request. Please try again.",
     "wrong_file_type": "Only PDF and Word policy files are allowed.",
+    "connection_test_failed": "Connection test failed. Check the API key, model ID, and provider availability.",
 }
 SAFE_NOTICES = {
     "company_registered": "Company registered.",
@@ -47,6 +48,12 @@ SAFE_NOTICES = {
     "employee_registered": "Employee registered. You can now assign credits.",
     "policy_activated": "Policy activated.",
     "policy_uploaded": "Policy uploaded as a draft.",
+    "model_updated": "Active model updated.",
+    "company_model_settings_updated": "Company model settings updated.",
+    "company_light_model_updated": "Company model updated.",
+    "company_routing_updated": "Company routing updated.",
+    "provider_connection_updated": "Provider connection saved. Use Test Connection to verify it.",
+    "connection_test_ok": "Connection test succeeded.",
 }
 
 templates = Jinja2Templates(directory=BASE_DIRECTORY / "templates")
@@ -223,9 +230,8 @@ def _register_routes(dashboard: FastAPI) -> None:
         elif role == "credit_manager":
             pools, pool_error = await _get_json(request, session, "/credits/pool", [])
             employees, employee_error = await _get_json(request, session, "/company/employees", [])
-            ledger, ledger_error = await _get_json(request, session, "/credits/ledger", [])
             policies, policy_error = await _get_json(request, session, "/policies", [])
-            errors.extend(error for error in (pool_error, employee_error, ledger_error, policy_error) if error)
+            errors.extend(error for error in (pool_error, employee_error, policy_error) if error)
             people = [employee for employee in employees if employee["role"] == "employee"]
             pool = pools[0]["credit_pool"] if pools else 0
             employee_credits = sum(employee["credit_balance"] for employee in people)
@@ -239,26 +245,19 @@ def _register_routes(dashboard: FastAPI) -> None:
                 "available": available,
                 "pool_share": round(pool / available * 100) if available else 0,
                 "lowest": sorted(people, key=lambda employee: employee["credit_balance"])[:4],
-                "activity": _overview_activity(ledger, role),
             }
         elif role == "employee":
             balance, balance_error = await _get_json(request, session, "/credits/me", {})
-            ledger, ledger_error = await _get_json(request, session, "/credits/ledger", [])
-            policies, policy_error = await _get_json(request, session, "/policies", [])
             prices, price_error = await _get_json(request, session, "/credits/prices", {})
-            errors.extend(error for error in (balance_error, ledger_error, policy_error, price_error) if error)
+            errors.extend(error for error in (balance_error, price_error) if error)
             credits = balance.get("balance", 0)
             price = prices.get("Standard")
-            charged = sum(entry["amount"] for entry in ledger if entry["type"] == "charged")
-            refunded = sum(entry["amount"] for entry in ledger if entry["type"] == "refunded")
             insights = {
                 "balance": credits,
                 "searches": credits // price if isinstance(price, int) and price > 0 else None,
                 "price": price,
-                "used": max(0, charged - refunded),
-                "active_policies": sum(policy["status"] == "active" for policy in policies),
-                "activity": _overview_activity(ledger, role),
             }
+        credit_balance = insights.get("balance") if role == "employee" else insights.get("pool")
         return _render(
             request,
             "home.html",
@@ -267,6 +266,7 @@ def _register_routes(dashboard: FastAPI) -> None:
             insights=insights,
             insights_ready=not errors and role in {"product_owner", "credit_manager", "employee"},
             error=" ".join(dict.fromkeys(SAFE_MESSAGES[error] for error in errors)) or None,
+            credit_balance=credit_balance if not errors and isinstance(credit_balance, int) and credit_balance >= 0 else None,
         )
 
     @dashboard.get("/companies", response_class=HTMLResponse)
@@ -334,25 +334,83 @@ def _register_routes(dashboard: FastAPI) -> None:
             notice=None if error else "credits_added",
         )
 
+    @dashboard.get("/owner/usage", response_class=HTMLResponse)
+    async def owner_usage_page(request: Request) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        filters = {
+            key: request.query_params.get(key, "")[:100]
+            for key in ("company_id", "provider", "model_name", "level", "task_type", "date_from", "date_to")
+        }
+        try:
+            page = max(1, min(100_000, int(request.query_params.get("page", "1"))))
+        except ValueError:
+            page = 1
+        query = urlencode({key: value for key, value in filters.items() if value})
+        suffix = f"?{query}" if query else ""
+        list_query = urlencode({**{key: value for key, value in filters.items() if value}, "page": page})
+        records, records_error = await _get_json(
+            request, session, f"/owner/usage?{list_query}", {"items": [], "total": 0},
+        )
+        summary, summary_error = await _get_json(
+            request, session, f"/owner/usage/summary{suffix}", {"totals": {}, "by_model_company_day": []},
+        )
+        alerts, alerts_error = await _get_json(request, session, "/owner/usage/alerts", [])
+        credit_query = urlencode({key: filters[key] for key in ("company_id", "date_from", "date_to") if filters[key]})
+        credits, credits_error = await _get_json(
+            request, session, f"/owner/usage/credits{'?' + credit_query if credit_query else ''}", [],
+        )
+        error = next((item for item in (records_error, summary_error, alerts_error, credits_error) if item), None)
+        return _render(
+            request, "owner_usage.html", identity=session.identity,
+            page_title="Credit and model usage", records=records, summary=summary,
+            alerts=alerts, credits=credits, filters=filters, current_page=page,
+            credit_dates=urlencode({key: filters[key] for key in ("date_from", "date_to") if filters[key]}),
+            previous_url=("/owner/usage?" + urlencode({**filters, "page": page - 1})) if page > 1 else None,
+            next_url=("/owner/usage?" + urlencode({**filters, "page": page + 1}))
+                if page * records.get("page_size", 50) < records.get("total", 0) else None,
+            error=_message(request, error),
+        )
+
+    @dashboard.get("/owner/usage/credits/{company_id}", response_class=HTMLResponse)
+    async def owner_company_credit_usage(request: Request, company_id: str) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        dates = urlencode({key: request.query_params[key][:100] for key in ("date_from", "date_to")
+                           if request.query_params.get(key)})
+        detail, error = await _get_json(
+            request, session,
+            f"/owner/usage/credits/{quote(company_id, safe='')}{'?' + dates if dates else ''}", {},
+        )
+        return _render(
+            request, "owner_credit_usage.html", identity=session.identity,
+            page_title="Company credit usage", detail=detail, error=_message(request, error),
+        )
+
+    @dashboard.get("/owner/credits", response_class=HTMLResponse)
+    async def owner_credit_history(request: Request) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        filters = {
+            key: request.query_params.get(key, "")[:200]
+            for key in ("company_id", "user_id", "date_from", "date_to")
+        }
+        query = urlencode({key: value for key, value in filters.items() if value})
+        path = "/credits/ledger" + (f"?{query}" if query else "")
+        entries, error = await _get_json(request, session, path, [])
+        return _render(request, "owner_credits.html", identity=session.identity,
+                       page_title="Credit history", entries=entries,
+                       filters=filters, error=_message(request, error))
+
     @dashboard.get("/credits", response_class=HTMLResponse)
     async def credits(request: Request) -> Response:
         session = await _authenticated_session(request)
         _require_role(session, "credit_manager", "employee")
         identity = session.identity
         errors: list[str] = []
-        ledger, ledger_error = await _get_json(
-            request,
-            session,
-            "/credits/ledger",
-            [],
-        )
-        if ledger_error:
-            errors.append(SAFE_MESSAGES[ledger_error])
-
         context: dict[str, Any] = {
             "identity": identity,
             "page_title": "Company credits" if identity["role"] == "credit_manager" else "My credits",
-            "ledger": ledger,
             "notice": _notice(request),
         }
         if identity["role"] == "credit_manager":
@@ -437,6 +495,7 @@ def _register_routes(dashboard: FastAPI) -> None:
     @dashboard.get("/policies", response_class=HTMLResponse)
     async def policies(request: Request) -> Response:
         session = await _authenticated_session(request)
+        _require_role(session, "credit_manager", "product_owner")
         records, error = await _get_json(request, session, "/policies", [])
         return _render(
             request,
@@ -510,6 +569,7 @@ def _register_routes(dashboard: FastAPI) -> None:
     @dashboard.get("/policies/{policy_id}/download")
     async def download_policy(request: Request, policy_id: UUID) -> Response:
         session = await _authenticated_session(request)
+        _require_role(session, "credit_manager", "product_owner")
         try:
             upstream = await request_agent(
                 request,
@@ -640,6 +700,154 @@ def _register_routes(dashboard: FastAPI) -> None:
                 "Content-Security-Policy": "default-src 'none'",
             },
         )
+
+    @dashboard.get("/owner/settings", response_class=HTMLResponse)
+    async def owner_settings_page(request: Request) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        settings_data, error = await _get_json(
+            request, session, "/owner/settings",
+            {"models": [], "company_settings": [], "companies": []},
+        )
+        company_id = request.query_params.get("company_id", "")
+        routing_data = None
+        if company_id and any(company["id"] == company_id for company in settings_data["companies"]):
+            routing_data, routing_error = await _get_json(
+                request, session,
+                f"/owner/settings/companies/{quote(company_id, safe='')}/routing", None,
+            )
+            error = error or routing_error
+        return _render(
+            request, "owner_settings.html", identity=session.identity,
+            page_title="Model settings", settings_data=settings_data,
+            selected_company_id=company_id, routing_data=routing_data,
+            error=_message(request, error), notice=_notice(request),
+        )
+
+    @dashboard.post("/owner/settings/companies/{company_id}/connections")
+    async def owner_save_connection(
+        request: Request, company_id: str,
+        csrf_token: Annotated[str, Form()], provider: Annotated[str, Form()],
+        display_name: Annotated[str, Form()], api_key: Annotated[str, Form()],
+        connection_id: Annotated[str, Form()] = "",
+    ) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        _check_csrf(request, csrf_token)
+        base = f"/owner/settings/companies/{quote(company_id, safe='')}/connections"
+        existing = _positive_whole_number(connection_id) if connection_id else None
+        if connection_id and existing is None:
+            return _redirect(f"/owner/settings?company_id={quote(company_id, safe='')}", error="bad_input")
+        error = await _send_json(request, session, "PUT" if existing else "POST",
+                                 f"{base}/{existing}" if existing else base,
+                                 {"provider": provider, "display_name": display_name, "api_key": api_key})
+        return _redirect(f"/owner/settings?company_id={quote(company_id, safe='')}",
+                         error=error, notice=None if error else "provider_connection_updated")
+
+    @dashboard.post("/owner/settings/companies/{company_id}/connections/{connection_id}/test")
+    async def owner_test_connection(
+        request: Request, company_id: str, connection_id: int,
+        csrf_token: Annotated[str, Form()], model_name: Annotated[str, Form()],
+    ) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        _check_csrf(request, csrf_token)
+        path = f"/owner/settings/companies/{quote(company_id, safe='')}/connections/{connection_id}/test"
+        try:
+            response = await request_agent(request, "POST", path, session.token,
+                                           json={"model_name": model_name})
+            error = _response_error(response)
+            notice = "connection_test_ok" if not error and response.json().get("success") else None
+            error = error or ("connection_test_failed" if notice is None else None)
+        except (AgentUnavailable, ValueError):
+            error, notice = "service_unavailable", None
+        return _redirect(f"/owner/settings?company_id={quote(company_id, safe='')}",
+                         error=error, notice=notice)
+
+    @dashboard.post("/owner/settings/companies/{company_id}/routing/{tier}")
+    async def owner_save_assignment(
+        request: Request, company_id: str, tier: str,
+        csrf_token: Annotated[str, Form()], connection_id: Annotated[str, Form()],
+        model_name: Annotated[str, Form()],
+        fallback_max_complexity: Annotated[str, Form()] = "",
+    ) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        _check_csrf(request, csrf_token)
+        connection = _positive_whole_number(connection_id)
+        if tier not in {"simple", "medium", "complex", "fallback"} or connection is None:
+            return _redirect(f"/owner/settings?company_id={quote(company_id, safe='')}", error="bad_input")
+        error = await _send_json(request, session, "PUT",
+                                 f"/owner/settings/companies/{quote(company_id, safe='')}/routing/{tier}",
+                                 {"connection_id": connection, "model_name": model_name,
+                                  "fallback_max_complexity": fallback_max_complexity or None})
+        return _redirect(f"/owner/settings?company_id={quote(company_id, safe='')}",
+                         error=error, notice=None if error else "company_routing_updated")
+
+    @dashboard.post("/owner/settings/models")
+    async def update_model(
+        request: Request,
+        csrf_token: Annotated[str, Form()],
+        level: Annotated[str, Form()],
+        provider: Annotated[str, Form()],
+        model_name: Annotated[str, Form()],
+        input_price_per_1k: Annotated[str, Form()],
+        output_price_per_1k: Annotated[str, Form()],
+    ) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        _check_csrf(request, csrf_token)
+        if level not in {"light", "strong"}:
+            return _redirect("/owner/settings", error="bad_input")
+        error = await _send_json(
+            request, session, "PUT", f"/owner/settings/models/{level}",
+            {"provider": provider, "model_name": model_name,
+             "input_price_per_1k": input_price_per_1k or None,
+             "output_price_per_1k": output_price_per_1k or None},
+        )
+        return _redirect("/owner/settings", error=error,
+                         notice=None if error else "model_updated")
+
+    @dashboard.post("/owner/settings/companies/{company_id}")
+    async def update_company_model_settings(
+        request: Request, company_id: str,
+        csrf_token: Annotated[str, Form()],
+        strong_allowed: Annotated[str | None, Form()] = None,
+        auto_fallback: Annotated[str | None, Form()] = None,
+        strong_for_personal_data: Annotated[str | None, Form()] = None,
+    ) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        _check_csrf(request, csrf_token)
+        error = await _send_json(
+            request, session, "PUT",
+            f"/owner/settings/companies/{quote(company_id, safe='')}",
+            {"strong_allowed": strong_allowed == "on",
+             "auto_fallback": auto_fallback == "on",
+             "strong_for_personal_data": strong_for_personal_data == "on"},
+        )
+        return _redirect("/owner/settings", error=error,
+                         notice=None if error else "company_model_settings_updated")
+
+    @dashboard.post("/owner/settings/companies/{company_id}/light-model")
+    async def update_company_light_model(
+        request: Request, company_id: str,
+        csrf_token: Annotated[str, Form()],
+        light_model_id: Annotated[str, Form()],
+    ) -> Response:
+        session = await _authenticated_session(request)
+        _require_role(session, "product_owner")
+        _check_csrf(request, csrf_token)
+        model_id = _positive_whole_number(light_model_id) if light_model_id else None
+        if light_model_id and model_id is None:
+            return _redirect("/owner/settings", error="bad_input")
+        error = await _send_json(
+            request, session, "PUT",
+            f"/owner/settings/companies/{quote(company_id, safe='')}/light-model",
+            {"light_model_id": model_id},
+        )
+        return _redirect("/owner/settings", error=error,
+                         notice=None if error else "company_light_model_updated")
 
     @dashboard.get("/settings", response_class=HTMLResponse)
     async def settings_placeholder(request: Request) -> Response:
@@ -787,25 +995,6 @@ def _require_role(session: DashboardSession, *roles: str) -> None:
         raise DashboardForbidden(session)
 
 
-def _overview_activity(entries: list[dict], role: str) -> list[dict[str, Any]]:
-    labels = {
-        "given": "Company pool funded",
-        "charged": "Credits used",
-        "refunded": "Credits refunded",
-        "assigned": "Credits received" if role == "employee" else "Credits assigned",
-    }
-    recent = sorted(entries, key=lambda entry: entry["time"], reverse=True)[:5]
-    return [
-        {
-            "label": labels.get(entry["type"], entry["type"].replace("_", " ").capitalize()),
-            "date": entry["time"][:10],
-            "amount": entry["amount"],
-            "outgoing": entry["type"] == "charged" or (role == "credit_manager" and entry["type"] == "assigned"),
-        }
-        for entry in recent
-    ]
-
-
 async def _get_json(
     request: Request,
     session: DashboardSession,
@@ -851,6 +1040,7 @@ def _response_error(response: httpx.Response) -> str | None:
     if response.status_code == 401:
         raise LoginRequired
     return {
+        400: "bad_input",
         403: "forbidden",
         404: "not_found",
         409: "not_enough_credits",
@@ -883,6 +1073,8 @@ def _render(
         context=context,
         status_code=status_code,
     )
+    if context.get("identity"):
+        response.headers["Cache-Control"] = "no-store"
     if new_csrf:
         response.set_cookie(
             CSRF_COOKIE,
@@ -920,7 +1112,7 @@ def _redirect(
     notice: str | None = None,
 ) -> RedirectResponse:
     query = {key: value for key, value in {"error": error, "notice": notice}.items() if value}
-    location = f"{path}?{urlencode(query)}" if query else path
+    location = f"{path}{'&' if '?' in path else '?'}{urlencode(query)}" if query else path
     return RedirectResponse(location, status_code=303)
 
 

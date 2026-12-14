@@ -24,6 +24,7 @@ def main() -> int:
         return 1
 
     try:
+        groq_seed_applied = False
         with psycopg.connect(database_url) as connection:
             connection.execute(
                 """
@@ -50,11 +51,59 @@ def main() -> int:
                         continue
 
                     connection.execute(migration_file.read_text(encoding="utf-8"))
+                    if migration_file.name == "007_seed_groq_light_model.sql":
+                        groq_seed_applied = True
                     connection.execute(
                         "INSERT INTO schema_migrations (file_name) VALUES (%s)",
                         (migration_file.name,),
                     )
                     print(f"APPLY {migration_file.name}")
+
+            if os.getenv("GROQ_API_KEY", "").strip():
+                with connection.transaction():
+                    connection.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                        ("model:light",),
+                    )
+                    active = connection.execute(
+                        "SELECT provider, model_name FROM model_settings "
+                        "WHERE level = 'light' AND active"
+                    ).fetchone()
+                    if (active is None or active == ("qwen", "qwen3")
+                        or (groq_seed_applied and active[0] == "qwen")):
+                        connection.execute(
+                            "UPDATE model_settings SET active = false, updated_at = NOW() "
+                            "WHERE level = 'light' AND active"
+                        )
+                        activated = connection.execute(
+                            """UPDATE model_settings SET active = true, updated_at = NOW()
+                            WHERE id = (
+                                SELECT id FROM model_settings
+                                WHERE level = 'light' AND provider = 'groq'
+                                  AND model_name = 'openai/gpt-oss-20b'
+                                ORDER BY id DESC LIMIT 1
+                            ) RETURNING id"""
+                        ).fetchone()
+                        if activated:
+                            print("ACTIVATE configured Groq Light model")
+            elif os.getenv("QWEN3_BASE_URL", "").strip():
+                with connection.transaction():
+                    connection.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                        ("model:light",),
+                    )
+                    activated = connection.execute(
+                        """UPDATE model_settings SET active = true, updated_at = NOW()
+                        WHERE id = (
+                            SELECT id FROM model_settings
+                            WHERE level = 'light' AND provider = 'qwen'
+                            ORDER BY id DESC LIMIT 1
+                        ) AND NOT EXISTS (
+                            SELECT 1 FROM model_settings WHERE level = 'light' AND active
+                        ) RETURNING id"""
+                    ).fetchone()
+                    if activated:
+                        print("ACTIVATE configured Qwen Light model")
     except (OSError, psycopg.Error) as error:
         print(f"ERROR: Migration failed: {error}")
         return 1
