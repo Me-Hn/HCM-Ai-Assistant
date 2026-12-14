@@ -126,7 +126,7 @@ ROUTE_CASES = [
         "GET",
         "/credits/ledger",
         None,
-        {Role.EMPLOYEE, Role.CREDIT_MANAGER, Role.PRODUCT_OWNER},
+        {Role.PRODUCT_OWNER},
     ),
     (
         "GET",
@@ -201,7 +201,7 @@ def test_credit_manager_pool_ignores_company_selector(
     assert [company["id"] for company in response.json()] == ["company-a"]
 
 
-def test_credit_manager_ledger_is_limited_to_company(
+def test_credit_manager_ledger_is_forbidden(
     api_store: MockCreditConnector,
 ) -> None:
     del api_store
@@ -212,12 +212,11 @@ def test_credit_manager_ledger_is_limited_to_company(
         "/credits/ledger",
     )
 
-    assert response.status_code == 200
-    assert response.json()
-    assert {entry["company_id"] for entry in response.json()} == {"company-a"}
+    assert response.status_code == 403
+    assert "company_id" not in response.text
 
 
-def test_employee_ledger_ignores_requested_user_id(
+def test_employee_ledger_is_forbidden_even_with_requested_user_id(
     api_store: MockCreditConnector,
 ) -> None:
     del api_store
@@ -229,15 +228,13 @@ def test_employee_ledger_ignores_requested_user_id(
         params={"user_id": "employee-a2"},
     )
 
-    assert response.status_code == 200
-    assert response.json()
-    assert {entry["user_id"] for entry in response.json()} == {"employee-a1"}
+    assert response.status_code == 403
+    assert "employee-a2" not in response.text
 
 
 def test_own_balance_ignores_user_id_in_body_and_query(
     api_store: MockCreditConnector,
 ) -> None:
-    del api_store
 
     response = request_api(
         USERS[Role.EMPLOYEE],
@@ -248,8 +245,31 @@ def test_own_balance_ignores_user_id_in_body_and_query(
     )
 
     assert response.status_code == 200
-    assert response.json()["user_id"] == "employee-a1"
-    assert response.json()["company_id"] == "company-a"
+    assert response.json() == {"balance": api_store.get_employee_balance("employee-a1")["balance"]}
+
+
+def test_manager_balance_payload_contains_only_own_balance(api_store: MockCreditConnector) -> None:
+    response = request_api(USERS[Role.CREDIT_MANAGER], "GET", "/credits/me",
+                           params={"user_id": "employee-a1", "company_id": "company-b"})
+    assert response.status_code == 200
+    assert response.json() == {"balance": api_store.get_employee_balance("manager-a")["balance"]}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_manager_allocation_response_contains_no_ledger_details(api_store: MockCreditConnector) -> None:
+    response = request_api(USERS[Role.CREDIT_MANAGER], "POST", "/credits/assign",
+                           json={"employee_id": "employee-a2", "amount": 1})
+    assert response.status_code == 200
+    assert response.json() == {"status": "assigned"}
+
+
+def test_owner_can_filter_credit_history_by_company_and_user(api_store: MockCreditConnector) -> None:
+    response = request_api(USERS[Role.PRODUCT_OWNER], "GET", "/credits/ledger",
+                           params={"company_id": "company-a", "user_id": "employee-a1"})
+    assert response.status_code == 200
+    assert response.json()
+    assert all(row["company_id"] == "company-a" and row["user_id"] == "employee-a1"
+               for row in response.json())
 
 
 @pytest.mark.parametrize("bad_amount", [0, -1, 1.5, True, "2"])

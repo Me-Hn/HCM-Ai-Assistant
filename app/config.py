@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     gemini_embedding_timeout_seconds: float = Field(default=10.0, gt=0)
     gemini_generation_model: str = "gemini-3.5-flash-lite"
     gemini_generation_timeout_seconds: float = Field(default=20.0, gt=0)
+    qwen3_base_url: str = ""
+    qwen3_generation_timeout_seconds: float = Field(default=20.0, gt=0)
+    llm_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
+    provider_credentials_key: SecretStr | None = None
+    groq_generation_timeout_seconds: float = Field(default=20.0, gt=0)
     embedding_cache_ttl_seconds: int = Field(default=604800, ge=0)
     embedding_cache_max_entries: int = Field(default=512, ge=0)
     embedding_cache_max_bytes: int = Field(default=32_000_000, ge=0)

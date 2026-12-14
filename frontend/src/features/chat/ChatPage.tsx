@@ -28,6 +28,7 @@ import type {
 import { ExportAttachment } from "./ExportAttachment";
 import { historyFor, readMessages, type Message } from "./chatState";
 import "./chat.css";
+import { CREDIT_BALANCE_CHANGED } from "../credits/CreditIndicator";
 
 const examples = [
   "What is the probation period?",
@@ -249,6 +250,7 @@ export function ChatPage() {
           },
         ]);
     } finally {
+      window.dispatchEvent(new Event(CREDIT_BALANCE_CHANGED));
       if (requestId === requestIdRef.current) {
         abortRef.current = null;
         setLoading(false);

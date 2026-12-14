@@ -14,6 +14,7 @@ import type {
 } from "../../lib/types";
 import { positiveWholeNumber } from "../../lib/validation";
 import { useCredits } from "./useCredits";
+import { CREDIT_BALANCE_CHANGED } from "./CreditIndicator";
 
 export function CreditsPage() {
   const { auth } = useAuth();
@@ -81,6 +82,7 @@ export function CreditsPage() {
       form.reset();
       setNotice("Credits assigned to the employee.");
       await reload();
+      window.dispatchEvent(new Event(CREDIT_BALANCE_CHANGED));
     } catch (failure) {
       setActionError(
         failure instanceof ApiError
@@ -113,29 +115,7 @@ export function CreditsPage() {
       ) : (
         data && (
           <>
-            <div className="mb-6 flex flex-wrap gap-4">
-              {role === "credit_manager" ? (
-                data.pools?.map((pool) => (
-                  <Card key={pool.id} className="min-w-48">
-                    <span className="block text-sm text-ink-muted">
-                      Company pool
-                    </span>
-                    <strong className="mt-2 block text-3xl font-semibold">
-                      {pool.credit_pool}
-                    </strong>
-                  </Card>
-                ))
-              ) : (
-                <Card className="min-w-48">
-                  <span className="block text-sm text-ink-muted">
-                    My credit balance
-                  </span>
-                  <strong className="mt-2 block text-3xl font-semibold">
-                    {data.balance?.balance ?? "—"}
-                  </strong>
-                </Card>
-              )}
-            </div>
+            {role === "employee" && <p className="text-ink-muted">Your available credits are shown above.</p>}
             {role === "credit_manager" && (
               <div className="mb-6 grid gap-5 lg:grid-cols-2">
                 <Card>
@@ -217,30 +197,6 @@ export function CreditsPage() {
                 </Card>
               </div>
             )}
-            <Card>
-              <h2 className="mb-5 text-lg font-semibold">
-                {role === "credit_manager" ? "Company ledger" : "My ledger"}
-              </h2>
-              {data.ledger.length ? (
-                <Table
-                  headings={["Time", "Type", "User", "Amount", "Balance after"]}
-                >
-                  {data.ledger.map((entry) => (
-                    <tr key={entry.id}>
-                      <td>{entry.time}</td>
-                      <td>{entry.type}</td>
-                      <td>
-                        <code>{entry.user_id}</code>
-                      </td>
-                      <td>{entry.amount}</td>
-                      <td>{entry.balance_after}</td>
-                    </tr>
-                  ))}
-                </Table>
-              ) : (
-                <EmptyState>No credit moves are available.</EmptyState>
-              )}
-            </Card>
           </>
         )
       )}

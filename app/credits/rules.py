@@ -313,17 +313,15 @@ async def refund(
     return entry
 
 
-def get_own_balance(user: Identity) -> dict[str, str | int]:
+def get_own_balance(user: Identity) -> dict[str, int]:
     """Return only the verified user's credit balance."""
 
     if not can(user, Action.VIEW_OWN_DATA):
         raise PermissionDenied("You cannot view this credit balance")
     employee = _own_balance(get_credit_connector(), user)
-    return {
-        "user_id": employee["user_id"],
-        "company_id": employee["company_id"],
-        "balance": employee["balance"],
-    }
+    if employee["role"] != user.role.value or employee["balance"] < 0:
+        raise PermissionDenied("The credit account is unavailable")
+    return {"balance": employee["balance"]}
 
 
 def get_company_pools(user: Identity) -> list[CompanyRecord]:
@@ -343,20 +341,13 @@ def get_company_pools(user: Identity) -> list[CompanyRecord]:
 
 
 def get_credit_ledger(user: Identity) -> list[LedgerEntry]:
-    """Return ledger entries visible to the verified user's role."""
+    """Return credit history only to the authorized platform owner."""
 
     if not can(user, Action.VIEW_CREDIT_LEDGER):
         raise PermissionDenied("You cannot view credit ledger entries")
 
     entries = get_credit_connector().get_ledger_entries()
-    if user.role is Role.PRODUCT_OWNER:
-        return entries
-    if user.role is Role.CREDIT_MANAGER:
-        return [entry for entry in entries if entry["company_id"] == user.company_id]
-    if user.role is Role.EMPLOYEE:
-        return [entry for entry in entries if entry["user_id"] == user.user_id
-                and entry["company_id"] == user.company_id]
-    return []
+    return entries
 
 
 def get_companies(user: Identity) -> list[CompanyRecord]:

@@ -3,6 +3,7 @@
 import asyncio
 import json
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -159,3 +160,27 @@ def test_generation_retries_transient_provider_failure(monkeypatch):
     result = asyncio.run(answering.generate_grounded_answer("Sick leave?", MATCHES))
     assert result.answer == "Ten days."
     assert len(calls) == 2
+
+
+def test_existing_installation_without_active_light_model_keeps_answering(monkeypatch):
+    monkeypatch.setattr(answering, "get_settings", lambda: SimpleNamespace(
+        gemini_api_key=SecretStr("test-key"),
+        gemini_generation_model="gemini-3.5-flash-lite",
+    ))
+
+    async def no_models(_company_id):
+        return {}, {}
+
+    async def legacy(_payload, _model, _count, _settings):
+        return answering.GroundedAnswer(supported=True, answer="Ten days.", source_ids=[1])
+
+    monkeypatch.setattr(answering, "load_routing_settings", no_models)
+    async def no_company_assignments(_company_id):
+        return None
+    monkeypatch.setattr(answering, "load_company_assignments", no_company_assignments)
+    monkeypatch.setattr(answering, "_generate_uncached", legacy)
+    answer = asyncio.run(answering.generate_grounded_answer(
+        f"Sick leave? {uuid4()}", MATCHES, tenant_id="company-a",
+        user_id="employee-a", request_id=uuid4(),
+    ))
+    assert answer.answer == "Ten days."

@@ -5,11 +5,13 @@ import logging
 from pathlib import Path
 from time import perf_counter
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
 from app.cache.memory import MemoryCache, digest_key
 from app.config import get_settings
+from app.usage.recorder import UsageRecord, record_usage
 
 
 logger = logging.getLogger(__name__)
@@ -27,6 +29,7 @@ _RERANK_CACHE: MemoryCache[list[int] | None] = MemoryCache(
 
 async def rerank(
     question: str, candidates: list[dict[str, Any]], *, tenant_id: str | None = None,
+    user_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Use Gemini as a reranker; preserve hybrid order when the call fails."""
 
@@ -64,7 +67,9 @@ async def rerank(
              for item in candidates],
         )
         ranking = (await _RERANK_CACHE.get_or_create(
-            key, lambda: _call_reranker(payload, ids, settings),
+            key, lambda: _call_reranker(
+                payload, ids, settings, company_id=tenant_id, user_id=user_id,
+            ) if user_id else _call_reranker(payload, ids, settings),
             cache_if=lambda value: value is not None,
         )).value
     else:
@@ -75,9 +80,15 @@ async def rerank(
     return [by_id[chunk_id] for chunk_id in ranking]
 
 
-async def _call_reranker(payload: dict[str, Any], ids: list[int], settings: Any) -> list[int] | None:
+async def _call_reranker(
+    payload: dict[str, Any], ids: list[int], settings: Any, *,
+    company_id: str | None = None, user_id: str | None = None,
+) -> list[int] | None:
+    request_id = uuid4()
     for attempt in range(2):
         started = perf_counter()
+        interaction: dict[str, Any] = {}
+        success = False
         try:
             async with httpx.AsyncClient(timeout=settings.rag_rerank_timeout_seconds) as client:
                 response = await client.post(
@@ -86,7 +97,10 @@ async def _call_reranker(payload: dict[str, Any], ids: list[int], settings: Any)
                     json=payload,
                 )
                 response.raise_for_status()
-                interaction = response.json()
+                body = response.json()
+            if not isinstance(body, dict):
+                raise ValueError("Reranker returned an invalid interaction")
+            interaction = body
             output = "".join(
                 part["text"] for step in interaction["steps"]
                 if step.get("type") == "model_output"
@@ -101,6 +115,7 @@ async def _call_reranker(payload: dict[str, Any], ids: list[int], settings: Any)
                 perf_counter() - started, attempt > 0,
             )
             logger.debug("rag llm_ranking=%s", ranking)
+            success = True
             return ranking
         except Exception as error:
             status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
@@ -114,4 +129,25 @@ async def _call_reranker(payload: dict[str, Any], ids: list[int], settings: Any)
                 perf_counter() - started, outcome, attempt > 0, attempt == 0,
                 type(error).__name__, status,
             )
+        finally:
+            if company_id is not None and user_id is not None:
+                usage = interaction.get("usage") or {}
+                if not isinstance(usage, dict):
+                    usage = {}
+
+                def token(key: str) -> int | None:
+                    value = usage.get(key)
+                    return value if type(value) is int and value >= 0 else None
+
+                await record_usage(UsageRecord(
+                    request_id=request_id, company_id=company_id, user_id=user_id,
+                    task_type="policy_rerank", level="strong", provider="gemini",
+                    model_name=interaction.get("model") if isinstance(interaction.get("model"), str) else None,
+                    routing_reason="Optional Gemini policy rerank",
+                    input_tokens=token("total_input_tokens"),
+                    output_tokens=token("total_output_tokens"),
+                    total_tokens=token("total_tokens"), cost_estimate=None,
+                    response_ms=max(0, round((perf_counter() - started) * 1000)),
+                    success=success, fallback_used=False, fallback_reason=None,
+                ))
     return None

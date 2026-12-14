@@ -100,10 +100,47 @@ For the MVP, follow-up leads are visible to credit managers in their company
 and product owners across companies. Manager and HR leave exports require a
 matching credit account in the mock credit data before they can be charged.
 
-Gemini answer generation records provider, model, and reported token counts
-in a separate `provider_usage` audit event when available. Customer credits
-are never computed from token counts. The provider API does not return a USD
-cost here, so monetary provider cost is not calculated. The mock connector
+Policy answer generation uses the active Light model in PostgreSQL
+`model_settings`. For Groq, set `GROQ_API_KEY` in `.env`; the app uses
+`https://api.groq.com/openai/v1` and stages `openai/gpt-oss-20b` as Light.
+The startup migration activates this model when no Light model is active or
+when the active model is the initial `qwen3` seed. When the Groq seed migration
+first applies, it also switches an active Qwen Light model to Groq. Later owner
+selections are preserved. The product owner's **Model settings** page can select another
+Groq model ID if needed. Restart the agent after changing the key. For Docker,
+run `docker compose up -d --force-recreate agent`.
+
+The earlier Qwen configuration remains available for existing deployments.
+The initial staged setting is provider `qwen`, model name `qwen3`.
+Set `QWEN3_BASE_URL` in `.env` to the OpenAI-compatible API root (usually ending
+in `/v1`); the agent appends `/chat/completions`. The URL must be reachable by
+the agent process. If the endpoint requires a bearer token, set `LLM_API_KEY`.
+The model name must match the identifier exposed by your host; change it in
+the product owner's **Model settings** page if needed. The startup migration
+command activates Qwen only when `QWEN3_BASE_URL` is set and no Groq key is set. After editing `.env`
+for Docker, recreate the agent container with `docker compose up -d --force-recreate agent`
+so it receives the new value and runs that command. Until then, installations
+with no active Light model continue using the earlier Gemini answer path.
+Gemini remains the embedding and optional reranking provider for policy search.
+Reranking calls are recorded separately as `policy_rerank`; embedding calls are
+outside chat token reporting.
+
+The product owner can choose a Light model separately for each company on
+**Model settings**. Company A can use Groq while Company B uses Gemini; a company
+with no override follows the global Light model. Groq and Gemini require their
+server API keys; OpenAI-compatible models require a configured base URL. The choice applies
+to new provider calls; cached answers continue to use their existing result until
+the cache expires or the model selection changes.
+
+The product owner's **Model usage** page in both dashboards shows routed chat
+and Gemini reranking calls, with company and model totals, provider input and
+output token counts, estimated cost, failures, and fallbacks. Cost is left unknown
+until both token counts and input/output prices are available. The owner can
+set prices and the active model for each level in **Model settings**. Strong,
+automatic fallback, and personal-data use of Strong start disabled for every
+company. Policy questions never route to Strong. Provider usage is stored
+separately from customer credit charges. Cached answers do not make a provider
+call or create a usage row. The mock connector
 serializes local writes with a file lock, but its JSON balance files and JSONL
 ledger are not one durable transaction across crashes. The mock records also
 have no company or employee active-status field; production use needs a real
@@ -190,7 +227,12 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Start the database and apply migrations before running the apps or tests:
+Start the database and apply migrations before running the apps or tests. Set
+`PROVIDER_CREDENTIALS_KEY` to a stable Fernet key before adding company provider
+connections; generate one with the command in `.env.example` and store it outside
+source control. The Product Owner can then save and test a company connection and
+assign its models from **Model settings**. Existing global Light/Strong settings
+remain available for companies without a company routing configuration.
 
 ```bash
 docker compose up -d --wait db

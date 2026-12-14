@@ -25,12 +25,15 @@
     <a href="/">Overview</a>
     {% if identity.role == 'product_owner' %}
     <a href="/companies">Companies</a>
+    <a href="/owner/credits">Credit history</a>
+    <a href="/owner/usage">Usage</a>
+    <a href="/owner/settings">Model settings</a>
     {% elif identity.role in ['credit_manager', 'employee'] %}
     <a href="/credits">{% if identity.role == 'employee' %}My credits{% else %}Company credits{% endif %}</a>
     {% endif %}
-    <a href="/policies">Policies</a>
+    {% if identity.role in ['credit_manager', 'product_owner'] %}<a href="/policies">Policies</a>{% endif %}
     <a href="/chat">Chat</a>
-    <a href="/settings">Admin settings <span class="tag">Coming soon</span></a>
+    {% if identity.role != 'product_owner' %}<a href="/settings">Admin settings <span class="tag">Coming soon</span></a>{% endif %}
   </nav>
   {% endif %}
   <main class="page">

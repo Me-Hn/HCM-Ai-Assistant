@@ -3,13 +3,20 @@
 <p class="eyebrow">Administration</p>
 <h1>Welcome, {{ role_labels[identity.role] }}</h1>
 <p class="lead">Use the menu to work with the data your verified role can access.</p>
+{% if identity.role in ['employee', 'credit_manager'] %}
+<p class="credit-indicator" role="status" aria-label="{% if identity.role == 'employee' %}Available credits{% else %}Company pool{% endif %}">
+  <span aria-hidden="true">🪙</span> {% if identity.role == 'employee' %}Available credits{% else %}Company pool{% endif %}: {{ credit_balance if credit_balance is not none else 'Unavailable' }}
+</p>
+{% endif %}
 <div class="card-grid">
   {% if identity.role == 'product_owner' %}
   <a class="card" href="/companies"><h2>Companies</h2><p>Register companies and manage company credit pools.</p></a>
+  <a class="card" href="/owner/credits"><h2>Credit history</h2><p>Review credit movements.</p></a>
   {% else %}
-  <a class="card" href="/credits"><h2>{% if identity.role == 'employee' %}My credits{% else %}Company credits{% endif %}</h2><p>View the balances and ledger allowed for your role.</p></a>
+  <a class="card" href="/credits"><h2>{% if identity.role == 'employee' %}My credits{% else %}Company credits{% endif %}</h2><p>View available credits{% if identity.role == 'credit_manager' %} and manage allocations{% endif %}.</p></a>
   {% endif %}
+  {% if identity.role in ['credit_manager', 'product_owner'] %}
   <a class="card" href="/policies"><h2>Policies</h2><p>View company policies{% if identity.role != 'employee' %}, upload drafts and activate versions{% endif %}.</p></a>
+  {% endif %}
 </div>
 {% endblock %}
-

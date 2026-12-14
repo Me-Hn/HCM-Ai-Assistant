@@ -11,7 +11,7 @@
     "name": "Employee A One",
     "company_id": "company-a",
     "role": "employee",
-    "balance": 23
+    "balance": 21
   },
   {
     "user_id": "employee-a2",
@@ -53,7 +53,7 @@
     "name": "Farhan",
     "company_id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "role": "employee",
-    "balance": 974
+    "balance": 968
   },
   {
     "user_id": "employee-51ec8d18-80b1-45f7-8092-36fffe4e909c",
@@ -67,7 +67,7 @@
     "name": "Salman",
     "company_id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "role": "employee",
-    "balance": 0
+    "balance": 9
   },
   {
     "user_id": "employee-a36ca661-85b3-430d-beb3-6e78e500b5d8",
@@ -81,7 +81,7 @@
     "name": "Abdullah",
     "company_id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "role": "employee",
-    "balance": 0
+    "balance": 598
   },
   {
     "user_id": "employee-9af75cc2-9498-4046-be61-640653f6e41d",

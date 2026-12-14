@@ -34,8 +34,6 @@ export interface ChatExport {
 }
 
 export interface CreditBalance {
-  user_id: string;
-  company_id: string;
   balance: number;
 }
 export interface CompanyPool {

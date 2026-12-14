@@ -60,7 +60,11 @@ def classify_question(question: str) -> Classification:
     normalized = " ".join(re.findall(r"[\w]+", normalize_question(question).casefold()))
     if not normalized:
         return Classification("needs_clarification", confidence=0.0)
-    if normalized in _IDENTITY_QUESTIONS:
+    # Identity questions often include extra context (for example, "who am I
+    # and what is my role in this company?"). Match the explicit identity
+    # phrase within the question instead of requiring the whole question to
+    # equal one allow-listed phrase.
+    if any(phrase in normalized for phrase in _IDENTITY_QUESTIONS):
         return Classification("identity", "employee_information", "get_my_identity", rag_intent="out_of_scope")
     if normalized in _GREETINGS:
         return Classification("greeting", rag_intent="greeting")

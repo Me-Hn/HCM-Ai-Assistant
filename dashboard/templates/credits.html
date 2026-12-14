@@ -3,9 +3,7 @@
 <p class="eyebrow">Credits</p>
 <h1>{{ page_title }}</h1>
 {% if identity.role == 'credit_manager' %}
-<div class="stat-row">
-  {% for pool in pools %}<div class="stat"><span>Company pool</span><strong>{{ pool.credit_pool }}</strong></div>{% endfor %}
-</div>
+<p class="credit-indicator" role="status" aria-label="Company pool"><span aria-hidden="true">🪙</span> Company pool: {{ pools[0].credit_pool if pools else 'Unavailable' }}</p>
 <div class="two-column">
   <section class="panel">
     <h2>Register employee</h2>
@@ -45,15 +43,6 @@
   </section>
 </div>
 {% else %}
-<div class="stat-row"><div class="stat"><span>My credit balance</span><strong>{{ balance.balance if balance else '—' }}</strong></div></div>
+<p class="credit-indicator" role="status" aria-label="Available credits"><span aria-hidden="true">🪙</span> Available credits: {{ balance.balance if balance and balance.balance >= 0 else 'Unavailable' }}</p>
 {% endif %}
-<section class="panel">
-  <h2>{% if identity.role == 'employee' %}My ledger{% else %}Company ledger{% endif %}</h2>
-  {% if ledger %}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Time</th><th>Type</th><th>User</th><th>Amount</th><th>Balance after</th></tr></thead>
-    <tbody>{% for entry in ledger %}<tr><td>{{ entry.time }}</td><td>{{ entry.type }}</td><td><code>{{ entry.user_id }}</code></td><td>{{ entry.amount }}</td><td>{{ entry.balance_after }}</td></tr>{% endfor %}</tbody>
-  </table></div>
-  {% else %}<p class="muted">No credit moves are available.</p>{% endif %}
-</section>
 {% endblock %}

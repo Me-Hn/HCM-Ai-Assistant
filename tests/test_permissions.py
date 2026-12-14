@@ -44,7 +44,6 @@ def test_employee_allowed_and_forbidden_actions() -> None:
         {
             Action.ASK_POLICY_QUESTION,
             Action.VIEW_OWN_DATA,
-            Action.VIEW_CREDIT_LEDGER,
             Action.VIEW_CREDIT_PRICES,
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
@@ -64,11 +63,11 @@ def test_credit_manager_allowed_and_forbidden_actions() -> None:
             Action.ASSIGN_CREDITS,
             Action.REGISTER_EMPLOYEE,
             Action.VIEW_CREDIT_POOL,
-            Action.VIEW_CREDIT_LEDGER,
             Action.VIEW_CREDIT_PRICES,
             Action.MANAGE_POLICIES,
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
+            Action.BROWSE_POLICY_LIBRARY,
             Action.VIEW_COMPANY_EMPLOYEES,
             Action.EXPORT_DATA,
         },
@@ -92,8 +91,11 @@ def test_product_owner_allowed_and_forbidden_actions() -> None:
             Action.MANAGE_POLICIES,
             Action.SEARCH_POLICIES,
             Action.READ_POLICY_DOCUMENT,
+            Action.BROWSE_POLICY_LIBRARY,
             Action.VIEW_COMPANY_EMPLOYEES,
             Action.EXPORT_DATA,
+            Action.VIEW_PROVIDER_USAGE,
+            Action.MANAGE_MODEL_SETTINGS,
         },
     )
 

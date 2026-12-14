@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest, ApiError } from "../../lib/api";
 import type { Role } from "../../lib/roles";
-import type {
-  CompanyEmployee,
-  CompanyPool,
-  CreditBalance,
-  CreditLedgerEntry,
-} from "../../lib/types";
+import type { CompanyEmployee } from "../../lib/types";
 
 export type CreditsData = {
-  ledger: CreditLedgerEntry[];
-  balance?: CreditBalance;
-  pools?: CompanyPool[];
   employees?: CompanyEmployee[];
 };
 
@@ -25,18 +17,10 @@ export function useCredits(role: Role) {
     setError(null);
     try {
       if (role === "credit_manager") {
-        const [ledger, pools, employees] = await Promise.all([
-          apiRequest<CreditLedgerEntry[]>("/credits/ledger"),
-          apiRequest<CompanyPool[]>("/credits/pool"),
-          apiRequest<CompanyEmployee[]>("/company/employees"),
-        ]);
-        setData({ ledger, pools, employees });
+        const employees = await apiRequest<CompanyEmployee[]>("/company/employees");
+        setData({ employees });
       } else {
-        const [ledger, balance] = await Promise.all([
-          apiRequest<CreditLedgerEntry[]>("/credits/ledger"),
-          apiRequest<CreditBalance>("/credits/me"),
-        ]);
-        setData({ ledger, balance });
+        setData({});
       }
     } catch (failure) {
       setError(

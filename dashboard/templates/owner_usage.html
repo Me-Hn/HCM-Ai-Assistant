@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="eyebrow">Provider costs</p>
+<h1>Credit and model usage</h1>
+<p class="lead">Employee credits are based on charged operations after refunds. Provider calls and token counts are shown separately.</p>
+
+<form method="get" action="/owner/usage" class="panel usage-filters">
+  <label>Company <input name="company_id" value="{{ filters.company_id }}"></label>
+  <label>Provider <input name="provider" value="{{ filters.provider }}"></label>
+  <label>Model <input name="model_name" value="{{ filters.model_name }}"></label>
+  <label>Level <select name="level"><option value="">All</option>{% for level in ['light', 'strong', 'simple', 'medium', 'complex', 'fallback'] %}<option value="{{ level }}" {% if filters.level == level %}selected{% endif %}>{{ level | capitalize }}</option>{% endfor %}</select></label>
+  <label>Task <input name="task_type" value="{{ filters.task_type }}"></label>
+  <label>From <input type="date" name="date_from" value="{{ filters.date_from }}"></label>
+  <label>To <input type="date" name="date_to" value="{{ filters.date_to }}"></label>
+  <button class="button" type="submit">Filter</button>
+</form>
+
+<section class="panel"><h2>Credits used by company</h2><p>Select a company to inspect employee usage.</p><div class="table-wrap"><table>
+  <thead><tr><th>Company</th><th>Credits used</th><th>Employee operations</th><th>Employees</th></tr></thead>
+  <tbody>{% for row in credits %}<tr>
+    <td><a href="/owner/usage/credits/{{ row.company_id | urlencode }}{% if credit_dates %}?{{ credit_dates }}{% endif %}">{{ row.company_name }}</a></td>
+    <td>{{ row.credits_used }}</td><td>{{ row.operations }}</td><td>{{ row.employee_count }}</td>
+  </tr>{% else %}<tr><td colspan="4">No companies match these filters.</td></tr>{% endfor %}</tbody>
+</table></div></section>
+
+{% set totals = summary.totals %}
+<div class="stat-row">
+  <div class="stat"><span>Calls</span><strong>{{ totals.calls or 0 }}</strong></div>
+  <div class="stat"><span>Total tokens</span><strong>{{ totals.total_tokens or 0 }}</strong></div>
+  <div class="stat"><span>Input tokens</span><strong>{{ totals.input_tokens or 0 }}</strong></div>
+  <div class="stat"><span>Output tokens</span><strong>{{ totals.output_tokens or 0 }}</strong></div>
+  <div class="stat"><span>Estimated cost</span><strong>{{ totals.cost_estimate or 0 }}</strong></div>
+  <div class="stat"><span>Light / Strong</span><strong>{{ totals.light_calls or 0 }} / {{ totals.strong_calls or 0 }}</strong></div>
+</div>
+{% if totals.unknown_cost_calls %}<p class="muted">{{ totals.unknown_cost_calls }} call(s) have unknown cost because token counts or prices were unavailable.</p>{% endif %}
+{% if totals.unknown_token_calls %}<p class="muted">{{ totals.unknown_token_calls }} call(s) lack provider token counts; token totals include only reported values.</p>{% endif %}
+
+<section class="panel"><h2>Usage by company and model</h2><div class="table-wrap"><table>
+  <thead><tr><th>Company</th><th>Provider</th><th>Model</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Total tokens</th><th>Missing token counts</th><th>Estimated cost</th></tr></thead>
+  <tbody>{% for row in summary.by_company_model %}<tr>
+    <td>{{ row.company_name or row.company_id }}</td><td>{{ row.provider }}</td><td>{{ row.model_name or 'Unavailable' }}</td>
+    <td>{{ row.calls }}</td><td>{{ row.input_tokens }}</td><td>{{ row.output_tokens }}</td><td>{{ row.total_tokens }}</td><td>{{ row.unknown_token_calls }}</td><td>{{ row.cost_estimate }}</td>
+  </tr>{% else %}<tr><td colspan="9">No model calls match these filters.</td></tr>{% endfor %}</tbody>
+</table></div></section>
+
+<section class="panel"><h2>Calls</h2><div class="table-wrap"><table>
+  <thead><tr><th>Time</th><th>Company</th><th>Task</th><th>Complexity</th><th>Level</th><th>Provider</th><th>Model</th><th>Reason</th><th>Input tokens</th><th>Output tokens</th><th>Total tokens</th><th>Cost</th><th>Outcome</th></tr></thead>
+  <tbody>{% for row in records['items'] %}<tr>
+    <td>{{ row.created_at }}</td><td>{{ row.company_name or row.company_id }}</td><td>{{ row.task_type }}</td>
+    <td>{{ row.complexity or '—' }}</td><td>{{ row.level }}</td><td>{{ row.provider }}</td><td>{{ row.model_name or 'Unavailable' }}</td>
+    <td>{{ row.classification_reason or '' }} · {{ row.routing_reason }}{% if row.fallback_reason %} · {{ row.fallback_reason }}{% endif %}</td>
+    <td>{{ row.input_tokens if row.input_tokens is not none else 'Unavailable' }}</td>
+    <td>{{ row.output_tokens if row.output_tokens is not none else 'Unavailable' }}</td>
+    <td>{{ row.total_tokens if row.total_tokens is not none else 'Unavailable' }}</td>
+    <td>{{ row.cost_estimate if row.cost_estimate is not none else 'Unavailable' }}</td>
+    <td>{{ row.provider_status or ('Success' if row.success else 'Failed') }}{% if row.fallback_used %} · Fallback{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="13">No model calls match these filters.</td></tr>{% endfor %}</tbody>
+</table></div></section>
+<nav class="actions" aria-label="Usage pages">
+  {% if previous_url %}<a class="button secondary" href="{{ previous_url }}">Previous</a>{% endif %}
+  <span class="muted">Page {{ current_page }} · {{ records.total }} calls</span>
+  {% if next_url %}<a class="button secondary" href="{{ next_url }}">Next</a>{% endif %}
+</nav>
+
+<section class="panel"><h2>Alerts</h2><div class="table-wrap"><table>
+  <thead><tr><th>Time</th><th>Company</th><th>Task</th><th>Model</th><th>Reason</th></tr></thead>
+  <tbody>{% for row in alerts %}<tr><td>{{ row.created_at }}</td><td>{{ row.company_name or row.company_id }}</td><td>{{ row.task_type }}</td><td>{{ row.model_name or 'Unavailable' }}</td><td>{% if not row.success %}Failed{% elif row.fallback_used %}Fallback: {{ row.fallback_reason }}{% else %}Strong used for a light task{% endif %}</td></tr>{% else %}<tr><td colspan="5">No alerts.</td></tr>{% endfor %}</tbody>
+</table></div></section>
+{% endblock %}

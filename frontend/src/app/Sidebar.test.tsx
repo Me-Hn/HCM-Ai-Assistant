@@ -28,7 +28,7 @@ describe("sidebar", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(group);
     expect(group).toHaveAttribute("aria-expanded", "true");
-    for (const title of ["My Credits", "Policies", "Chat", "Admin Settings"])
+    for (const title of ["My Credits", "Chat", "Admin Settings"])
       expect(screen.getByRole("link", { name: title })).toBeInTheDocument();
     fireEvent.click(group);
     expect(group).toHaveAttribute("aria-expanded", "false");
@@ -46,9 +46,9 @@ describe("sidebar", () => {
   });
 
   it.each([
-    ["employee", 4],
-    ["credit_manager", 4],
-    ["product_owner", 4],
+    ["employee", 3],
+    ["credit_manager", 5],
+    ["product_owner", 6],
   ] as const)("shows current routes for %s", (role, count) => {
     show(role, "/chat");
     expect(
@@ -61,6 +61,14 @@ describe("sidebar", () => {
         "href",
         "/companies",
       );
+      expect(screen.getByRole("link", { name: "Usage" })).toHaveAttribute(
+        "href",
+        "/owner/usage",
+      );
+      expect(screen.getByRole("link", { name: "Model settings" })).toHaveAttribute(
+        "href",
+        "/owner/settings",
+      );
       expect(
         screen.queryByRole("link", { name: "My Credits" }),
       ).not.toBeInTheDocument();
@@ -68,6 +76,8 @@ describe("sidebar", () => {
       expect(
         screen.queryByRole("link", { name: "Companies" }),
       ).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Usage" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Model settings" })).not.toBeInTheDocument();
     }
   });
 });

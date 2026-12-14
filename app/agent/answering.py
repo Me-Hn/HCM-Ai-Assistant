@@ -5,12 +5,16 @@ import json
 import logging
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.cache.memory import MemoryCache, digest_key
 from app.config import get_settings
+from app.routing.llm_client import ModelCallError, RoutingSettings, call_with_routing, load_routing_settings
+from app.routing.company import CredentialConfigurationError, load_company_assignments
+from app.routing.router import CompanySetting, ModelSetting
 
 
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -53,16 +57,11 @@ _ANSWER_CACHE = MemoryCache(
 
 async def generate_grounded_answer(
     question: str, matches: list[dict[str, Any]], *, tenant_id: str | None = None,
+    request_id: UUID | None = None, user_id: str | None = None,
 ) -> GroundedAnswer:
-    """Ask Gemini to synthesize only the retrieved passages."""
+    """Synthesize retrieved passages; request calls use the routed provider."""
 
     settings = get_settings()
-    if settings.gemini_api_key is None:
-        raise AnswerGenerationError("GEMINI_API_KEY is not configured")
-    model = settings.gemini_generation_model.strip()
-    if not model:
-        raise AnswerGenerationError("GEMINI_GENERATION_MODEL is not configured")
-
     passages = [
         {
             "id": number,
@@ -75,6 +74,40 @@ async def generate_grounded_answer(
         }
         for number, match in enumerate(matches[:MAX_POLICY_PASSAGES], start=1)
     ]
+    if request_id is not None and user_id is not None and tenant_id is not None:
+        try:
+            company_assignments = await load_company_assignments(tenant_id)
+        except CredentialConfigurationError as error:
+            raise AnswerGenerationError("Company provider configuration is unavailable") from error
+        if company_assignments is not None:
+            return await _generate_routed(
+                question, passages, tenant_id, user_id, request_id,
+                company_assignments=company_assignments,
+            )
+        routing_settings = await load_routing_settings(tenant_id)
+        models, _ = routing_settings
+        light = models.get("light")
+        if light is not None:
+            key = digest_key(
+                "routed_answer", tenant_id,
+                (light.id, light.provider, light.model_name),
+                question, passages, SYSTEM_INSTRUCTION,
+            )
+            result = await _ANSWER_CACHE.get_or_create(
+                key, lambda: _generate_routed(
+                    question, passages, tenant_id, user_id, request_id, routing_settings,
+                ),
+                cache_if=lambda answer: answer.supported,
+                for_reuse=lambda answer: answer.model_copy(update={"provider_usage": {}}),
+            )
+            return result.value
+        # Existing installations keep their Gemini answer path until the Qwen
+        # seed migration is applied with a reachable endpoint configured.
+    if settings.gemini_api_key is None:
+        raise AnswerGenerationError("GEMINI_API_KEY is not configured")
+    model = settings.gemini_generation_model.strip()
+    if not model:
+        raise AnswerGenerationError("GEMINI_GENERATION_MODEL is not configured")
     payload = {
         "model": model,
         "input": json.dumps(
@@ -105,6 +138,40 @@ async def generate_grounded_answer(
         )
         return result.value
     return await _generate_uncached(payload, model, len(passages), settings)
+
+
+async def _generate_routed(
+    question: str, passages: list[dict[str, Any]], company_id: str,
+    user_id: str, request_id: UUID,
+    routing_settings: RoutingSettings | None = None,
+    company_assignments: tuple[dict[str, ModelSetting], CompanySetting] | None = None,
+) -> GroundedAnswer:
+    messages = [
+        {"role": "system", "content": SYSTEM_INSTRUCTION +
+         "\nReturn only a JSON object with supported (boolean), answer (string), and source_ids (integer array)."},
+        {"role": "user", "content": json.dumps(
+            {"question": question, "policy_passages": passages}, ensure_ascii=False,
+        )},
+    ]
+
+    def validate(text: str) -> None:
+        answer = GroundedAnswer.model_validate_json(text)
+        if answer.supported:
+            if not answer.answer.strip() or not answer.source_ids:
+                raise ValueError("Model returned an uncited answer")
+            if any(source_id not in range(1, len(passages) + 1) for source_id in answer.source_ids):
+                raise ValueError("Model cited an unknown passage")
+
+    try:
+        reply = await call_with_routing(
+            request_id, company_id, user_id, "policy_question", messages,
+            has_personal_data=True, validate_response=validate,
+            routing_settings=routing_settings,
+            company_assignments=company_assignments, question=question,
+        )
+        return GroundedAnswer.model_validate_json(reply.text)
+    except (ModelCallError, ValidationError, ValueError) as error:
+        raise AnswerGenerationError("Policy answer generation failed") from error
 
 
 async def _generate_uncached(

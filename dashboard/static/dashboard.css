@@ -19,6 +19,7 @@ a { color: inherit; }
 .identity .muted { color: #c7d8d1; }
 .identity a { color: white; }
 .identity form { margin: 0; }
+.credit-indicator { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: .9rem; }
 .menu { padding: 0 5vw; display: flex; gap: 6px; align-items: center; overflow-x: auto; border-bottom: 1px solid var(--line); background: white; }
 .menu a { padding: 14px 12px; white-space: nowrap; text-decoration: none; }
 .menu a:hover { color: var(--accent); }
@@ -57,6 +58,10 @@ textarea { resize: vertical; }
 .button.secondary { color: var(--ink); border: 1px solid var(--line); background: white; }
 .button.small { margin: 0; padding: 7px 10px; font-size: .82rem; }
 .inline-form { grid-template-columns: minmax(70px, 110px) auto; align-items: center; }
+.usage-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; }
+.company-switches { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.company-switches label { display: flex; gap: 6px; align-items: center; margin: 0; }
+.company-switches input { width: auto; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th, td { padding: 12px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
