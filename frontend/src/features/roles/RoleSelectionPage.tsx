@@ -24,7 +24,7 @@ const roles = [
   },
   {
     id: "product_owner",
-    description: "Review and manage company policies.",
+    description: "Manage company credits and policies.",
     Icon: FileText,
   },
 ] as const;
@@ -99,7 +99,7 @@ export function RoleSelectionPage() {
                 ?.name || identity.user_id
             : undefined,
       });
-      navigate("/chat");
+      navigate("/overview");
     } catch (failure) {
       setError(
         failure instanceof ApiError
@@ -231,7 +231,7 @@ export function RoleSelectionPage() {
             ))}
           </select>
           <p className="mt-3 text-sm text-ink-muted">
-            Choose a company for a credit manager or a registered employee.
+            Choose a company for the Admin company role or a registered employee.
             Leave it blank for product-owner or the default demo employee.
           </p>
           <div className="mt-8 flex gap-3">

@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from app.audit import log_event
 from app.auth import Identity
-from app.credits import InsufficientCredits, charge, check_amount, refund
+from app.credits import InsufficientCredits, charge, check_amount, is_credit_exempt, refund
 from app.exports.backend import ExportBackendError, fetch_count, fetch_rows
 from app.exports.catalog import COLUMNS, ExportDenied, ExportInputError, validate_query
 from app.exports.settings import ExportSettings, read_export_settings
@@ -75,7 +75,7 @@ async def create_job(
             if format_name == "table":
                 return {"status": "too_many_rows", "suggest_file": True, **counted}
             raise ExportLimitError("Export exceeds the configured row limit")
-        if not check_amount(user, settings.price_for(format_name)):
+        if not is_credit_exempt(user) and not check_amount(user, settings.price_for(format_name)):
             await _audit(user, request_id, dataset, format_name, "denied", "credits", count)
             raise InsufficientCredits("Not enough credits")
         job = ExportJob(
@@ -116,11 +116,12 @@ async def _build(
             raise ExportBackendError("Rows changed after the count")
         content, media_type, filename = _render(job, rows)
         level = "Standard" if job.format == "table" else "Complex"
-        debit = await charge(
-            user, "create_export_job", level,
-            request_id=job.id, amount_override=settings.price_for(job.format),
-        )
-        charge_id = debit["id"]
+        if not is_credit_exempt(user):
+            debit = await charge(
+                user, "create_export_job", level,
+                request_id=job.id, amount_override=settings.price_for(job.format),
+            )
+            charge_id = debit["id"]
         await _audit(user, job.id, job.dataset, job.format, "success", "complete", job.count)
         job.content = content
         job.media_type = media_type

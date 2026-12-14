@@ -13,9 +13,6 @@
       {% if reply.export and reply.export.status == "complete" %}
       <p><a href="/exports/jobs/{{ reply.export.job_id }}/content">{% if reply.export.format == "table" %}View table{% else %}Download {{ reply.export.format|upper }}{% endif %}</a></p>
       {% endif %}
-      {% for source in reply.sources %}
-      <p class="chat-source">Source: {% if source.policy_id %}{{ source.policy_id }} — {% endif %}{{ source.policy_name }}, version {{ source.version }}{% if source.page_number %}, page {{ source.page_number }}{% endif %}</p>
-      {% endfor %}
     </div>
     {% endif %}
   </div>

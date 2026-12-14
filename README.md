@@ -34,7 +34,8 @@ mock token is for development only; production authentication and the real HCM
 connector are not implemented.
 
 Open **Chat** to ask a question about an active policy in your company. The
-assistant returns matching policy text with its name, version, and page. A
+assistant grounds its answer in matching policy text. Source metadata stays
+available to the API for verification but is not displayed in chat. A
 search uses the configured Standard credit price and is recorded in the audit
 log. The conversation stays on the open page; reloading starts a new one.
 The chat also answers "Who am I?" and similar identity questions from the
@@ -63,6 +64,8 @@ connector lock before billable work, and refunds the same credit source if the
 tool or answer generation fails. A completed call keeps the debit. The ledger
 records the funding source on `charged` and `refunded` entries;
 audit records capture the intent, module, complexity, and final usage status.
+Product owners can search policies and create authorized exports without a
+spendable credit account. Policy searches record zero customer credits charged.
 The company pool is reduced when credits are assigned to an employee or when a
 credit manager uses a billable tool. Employee spending does not reduce that
 pool a second time. Reusing a request
@@ -89,6 +92,7 @@ Rows stay in the mock backend and the export builder. Tables show at most 50
 rows; larger results need CSV, Excel, or PDF. File limits and prices come from
 `export_settings`. A completed export is charged once. Failed builds do not
 charge; a failure after debit triggers a refund and an export audit event.
+Product owner exports are exempt from the balance check and debit.
 
 The authenticated API exposes `POST /exports/count`, `POST /exports/jobs`,
 `GET /exports/jobs/{job_id}`, and `GET /exports/jobs/{job_id}/content`.

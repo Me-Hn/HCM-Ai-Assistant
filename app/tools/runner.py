@@ -13,7 +13,7 @@ from app.audit import log_event
 from app.auth import Action, Identity, can
 from app.agent.classification import classify_question
 from app.config import get_settings
-from app.credits import InsufficientCredits, charge, refund
+from app.credits import InsufficientCredits, charge, is_credit_exempt, refund
 from app.credits.pricing import INTENT_MODULE, complexity_for_intent
 from app.tools import get_policy_document as document_tool
 from app.tools import search_policies as search_tool
@@ -172,7 +172,8 @@ async def run_tool(
             await _audit_tool(user, request_id, tool_name, "denied", price_level)
             raise ToolInputError("Question is outside supported policy search")
 
-    if not spec.billable:
+    credit_exempt = spec.billable and is_credit_exempt(user)
+    if not spec.billable or credit_exempt:
         try:
             async with asyncio.timeout(settings.tool_timeout_seconds):
                 output = await spec.execute(user, validated_inputs)
@@ -184,6 +185,8 @@ async def run_tool(
         except (Exception, asyncio.CancelledError):
             await _audit_tool(user, request_id, tool_name, "error", price_level)
             raise
+        if credit_exempt:
+            await _audit_usage(user, request_id, tool_name, price_level, 0, "completed")
         await _audit_tool(user, request_id, tool_name, "success", price_level)
         return output
 

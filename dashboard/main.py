@@ -27,7 +27,7 @@ ROLE_LABELS = {
     "employee": "Employee",
     "manager": "Manager",
     "hr": "HR",
-    "credit_manager": "Credit manager",
+    "credit_manager": "Admin company",
     "product_owner": "Product owner",
 }
 SAFE_MESSAGES = {
@@ -201,11 +201,72 @@ def _register_routes(dashboard: FastAPI) -> None:
     @dashboard.get("/", response_class=HTMLResponse)
     async def home(request: Request) -> Response:
         session = await _authenticated_session(request)
+        role = session.identity["role"]
+        insights: dict[str, Any] = {}
+        errors: list[str] = []
+        if role == "product_owner":
+            companies, error = await _get_json(request, session, "/admin/companies", [])
+            if error:
+                errors.append(error)
+            low = sorted(
+                (company for company in companies if company["credit_pool"] < 100),
+                key=lambda company: company["credit_pool"],
+            )
+            insights = {
+                "companies": len(companies),
+                "pool_credits": sum(company["credit_pool"] for company in companies),
+                "low_pools": len(low),
+                "empty_pools": sum(company["credit_pool"] == 0 for company in companies),
+                "coverage": round((len(companies) - len(low)) / len(companies) * 100) if companies else 0,
+                "lowest": low[:5],
+            }
+        elif role == "credit_manager":
+            pools, pool_error = await _get_json(request, session, "/credits/pool", [])
+            employees, employee_error = await _get_json(request, session, "/company/employees", [])
+            ledger, ledger_error = await _get_json(request, session, "/credits/ledger", [])
+            policies, policy_error = await _get_json(request, session, "/policies", [])
+            errors.extend(error for error in (pool_error, employee_error, ledger_error, policy_error) if error)
+            people = [employee for employee in employees if employee["role"] == "employee"]
+            pool = pools[0]["credit_pool"] if pools else 0
+            employee_credits = sum(employee["credit_balance"] for employee in people)
+            available = pool + employee_credits
+            insights = {
+                "pool": pool,
+                "employees": len(people),
+                "without_credits": sum(employee["credit_balance"] == 0 for employee in people),
+                "active_policies": sum(policy["status"] == "active" for policy in policies),
+                "employee_credits": employee_credits,
+                "available": available,
+                "pool_share": round(pool / available * 100) if available else 0,
+                "lowest": sorted(people, key=lambda employee: employee["credit_balance"])[:4],
+                "activity": _overview_activity(ledger, role),
+            }
+        elif role == "employee":
+            balance, balance_error = await _get_json(request, session, "/credits/me", {})
+            ledger, ledger_error = await _get_json(request, session, "/credits/ledger", [])
+            policies, policy_error = await _get_json(request, session, "/policies", [])
+            prices, price_error = await _get_json(request, session, "/credits/prices", {})
+            errors.extend(error for error in (balance_error, ledger_error, policy_error, price_error) if error)
+            credits = balance.get("balance", 0)
+            price = prices.get("Standard")
+            charged = sum(entry["amount"] for entry in ledger if entry["type"] == "charged")
+            refunded = sum(entry["amount"] for entry in ledger if entry["type"] == "refunded")
+            insights = {
+                "balance": credits,
+                "searches": credits // price if isinstance(price, int) and price > 0 else None,
+                "price": price,
+                "used": max(0, charged - refunded),
+                "active_policies": sum(policy["status"] == "active" for policy in policies),
+                "activity": _overview_activity(ledger, role),
+            }
         return _render(
             request,
             "home.html",
             identity=session.identity,
             page_title="Dashboard",
+            insights=insights,
+            insights_ready=not errors and role in {"product_owner", "credit_manager", "employee"},
+            error=" ".join(dict.fromkeys(SAFE_MESSAGES[error] for error in errors)) or None,
         )
 
     @dashboard.get("/companies", response_class=HTMLResponse)
@@ -724,6 +785,25 @@ def _read_identity(response: httpx.Response) -> dict[str, str] | None:
 def _require_role(session: DashboardSession, *roles: str) -> None:
     if session.identity["role"] not in roles:
         raise DashboardForbidden(session)
+
+
+def _overview_activity(entries: list[dict], role: str) -> list[dict[str, Any]]:
+    labels = {
+        "given": "Company pool funded",
+        "charged": "Credits used",
+        "refunded": "Credits refunded",
+        "assigned": "Credits received" if role == "employee" else "Credits assigned",
+    }
+    recent = sorted(entries, key=lambda entry: entry["time"], reverse=True)[:5]
+    return [
+        {
+            "label": labels.get(entry["type"], entry["type"].replace("_", " ").capitalize()),
+            "date": entry["time"][:10],
+            "amount": entry["amount"],
+            "outgoing": entry["type"] == "charged" or (role == "credit_manager" and entry["type"] == "assigned"),
+        }
+        for entry in recent
+    ]
 
 
 async def _get_json(

@@ -76,7 +76,7 @@ def _agent_handler(request: httpx.Request) -> httpx.Response:
                 {
                     "id": "company-a",
                     "name": "Company A <script>alert(1)</script>",
-                    "credit_pool": 100,
+                    "credit_pool": 40,
                 }
             ],
         )
@@ -142,6 +142,8 @@ def _agent_handler(request: httpx.Request) -> httpx.Response:
                 }
             ],
         )
+    if path == "/credits/prices":
+        return httpx.Response(200, json={"Standard": 2})
     if path == "/credits/assign":
         if role != "credit_manager":
             return httpx.Response(403, json={"detail": "raw permission details"})
@@ -263,6 +265,9 @@ def test_employee_sees_only_employee_navigation_and_pages() -> None:
         home = await client.get("/")
         assert home.status_code == 200
         assert "My credits" in home.text
+        assert "Insights at a glance" in home.text
+        assert "Standard searches" in home.text
+        assert "credits each" in home.text
         assert 'href="/companies"' not in home.text
         assert "Chat" in home.text and "Admin settings" in home.text
         assert (await client.get("/credits")).status_code == 200
@@ -278,6 +283,9 @@ def test_credit_manager_sees_company_credit_and_policy_management_pages() -> Non
     async def flow(client: httpx.AsyncClient) -> None:
         await _login(client, "secret-manager-token")
         home = await client.get("/")
+        assert "Admin company" in home.text
+        assert "Available credit distribution" in home.text
+        assert "Employee A One" in home.text
         assert "Company credits" in home.text
         assert 'href="/companies"' not in home.text
         credits = await client.get("/credits")
@@ -449,6 +457,9 @@ def test_product_owner_sees_company_and_policy_management_pages() -> None:
         await _login(client, "secret-owner-token")
         home = await client.get("/")
         assert 'href="/companies"' in home.text
+        assert "Pool coverage" in home.text
+        assert "Registered companies" in home.text
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in home.text
         assert 'href="/credits"' not in home.text
         companies = await client.get("/companies")
         assert companies.status_code == 200
@@ -485,7 +496,8 @@ def test_chat_page_and_grounded_reply() -> None:
         )
         assert response.status_code == 200
         assert "Employees receive 20 days" in response.text
-        assert "version 2" in response.text and "page 3" in response.text
+        assert "version 2" not in response.text and "page 3" not in response.text
+        assert "Source:" not in response.text
         assert "<script>alert(1)</script>" not in response.text
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in response.text
 

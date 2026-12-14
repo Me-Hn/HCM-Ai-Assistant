@@ -14,6 +14,7 @@ export class ApiError extends Error {
 type RequestOptions = {
   method?: "GET" | "POST";
   body?: object | FormData;
+  idempotencyKey?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
   responseType?: "json" | "file";
@@ -98,6 +99,9 @@ async function requestWithToken<T>(
       method: options.method ?? "GET",
       headers: {
         Authorization: `Bearer ${token}`,
+        ...(options.idempotencyKey
+          ? { "Idempotency-Key": options.idempotencyKey }
+          : {}),
         ...(options.body && !isForm
           ? { "Content-Type": "application/json" }
           : {}),

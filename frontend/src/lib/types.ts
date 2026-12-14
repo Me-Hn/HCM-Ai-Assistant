@@ -62,6 +62,12 @@ export interface AssignCreditsRequest {
   employee_id: string;
   amount: number;
 }
+export interface GiveCompanyCreditsRequest {
+  amount: number;
+}
+export interface RegisterCompanyRequest {
+  name: string;
+}
 export interface RegisterEmployeeRequest {
   name: string;
 }

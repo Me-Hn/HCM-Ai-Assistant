@@ -11,7 +11,7 @@ from time import monotonic
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from app.auth import Action, Identity, require
+from app.auth import Action, Identity, Role, require
 from app.agent.answering import (
     MAX_POLICY_PASSAGES,
     AnswerGenerationError,
@@ -159,7 +159,7 @@ async def _answer_data_request(user: Identity, request: DataRequest) -> dict:
 
 
 def _identity_answer(user: Identity) -> str:
-    role = user.role.value.replace("_", " ")
+    role = "Admin company" if user.role is Role.CREDIT_MANAGER else user.role.value.replace("_", " ")
     if user.display_name and user.display_name.strip():
         introduction = f"You're signed in as {user.display_name.strip()} ({role})."
     else:
@@ -214,10 +214,7 @@ async def _complete_policy_answer(
         if key not in seen:
             sources.append(citation)
             seen.add(key)
-    labels = [f"{source['policy_id']}, {source.get('section', source['policy_name'])}" for source in sources if source.get("policy_id")]
     answer = generated.answer.strip()
-    if labels:
-        answer += " (" + "; ".join(labels) + ")"
     response = {
         "answer": answer,
         "sources": sources,

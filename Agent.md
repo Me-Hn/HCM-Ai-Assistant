@@ -5,7 +5,7 @@ Read this file first. Follow it in every task.
 ## 1. What we are building
 
 An AI assistant inside an HCM (Human Capital Management) system. It:
-- answers policy questions and shows the source,
+- answers policy questions using verified policy sources,
 - looks up HR data through tools,
 - exports follow-up leads to CSV/Excel,
 - runs approval workflows,
@@ -91,7 +91,7 @@ Rule: put code in the folder that matches its job. Do not mix them.
 ### Data
 8. Do not invent HR data. Names and numbers must come from tools, never from the AI's memory.
 9. If a tool fails, the AI must say so. It must not guess.
-10. Policy answers must show their source. No source found = say "I don't know" and escalate.
+10. Policy answers must have a verified source internally. No source found = say "I don't know" and escalate. Do not append source references to chat answers.
 11. Only the **Active** policy version is searchable.
 
 ### Credits

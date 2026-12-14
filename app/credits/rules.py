@@ -44,6 +44,12 @@ class PriceNotFound(CreditError):
     pass
 
 
+def is_credit_exempt(user: Identity) -> bool:
+    """Product owners fund companies and have no spendable credit account."""
+
+    return user.role is Role.PRODUCT_OWNER
+
+
 async def give_company_credits(
     product_owner: Identity,
     company_id: str,
@@ -101,7 +107,7 @@ async def assign_credits(
 
     _validate_amount(amount)
     if not can(credit_manager, Action.ASSIGN_CREDITS):
-        raise PermissionDenied("Only a credit manager can assign credits")
+        raise PermissionDenied("Only users with the Admin company role can assign credits")
 
     connector = get_credit_connector()
     with connector.transaction():
@@ -109,7 +115,7 @@ async def assign_credits(
         if employee is None or employee["role"] != Role.EMPLOYEE.value:
             raise CreditNotFound(f"Employee '{employee_id}' was not found")
         if not same_company(credit_manager, employee["company_id"]):
-            raise PermissionDenied("Credit managers can assign only in their company")
+            raise PermissionDenied("Admin company users can assign credits only in their company")
 
         company = connector.get_company(credit_manager.company_id)
         if company is None:
@@ -189,6 +195,8 @@ async def charge(
         raise CreditError("Operation price level does not match configured pricing")
     if amount_override is not None and (not export_override or type(amount_override) is not int or amount_override <= 0):
         raise CreditError("Operation price override is invalid")
+    if is_credit_exempt(user):
+        raise CreditError("Product owner actions do not consume credits")
 
     connector = get_credit_connector()
     with connector.transaction():
@@ -282,7 +290,7 @@ async def refund(
         funding_source = original.get("funding_source", "user_account")
         if funding_source == "company_pool":
             if user.role is not Role.CREDIT_MANAGER:
-                raise PermissionDenied("Only a credit manager can refund a company pool charge")
+                raise PermissionDenied("Only users with the Admin company role can refund a company pool charge")
             company = connector.get_company(user.company_id)
             if company is None:
                 raise CreditNotFound(f"Company '{user.company_id}' was not found")

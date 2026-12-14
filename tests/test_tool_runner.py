@@ -34,6 +34,7 @@ NO_CREDITS = Identity(
     company_id="company-a",
     role=Role.EMPLOYEE,
 )
+OWNER = Identity(user_id="product-owner", company_id="platform", role=Role.PRODUCT_OWNER)
 
 
 @pytest.fixture
@@ -55,6 +56,23 @@ def tool_store(
 
 def run_tool(user: Identity, name: str, inputs: dict[str, Any]):
     return asyncio.run(runner.run_tool(user, name, inputs))
+
+
+def test_product_owner_policy_search_does_not_need_credits(
+    tool_store: MockCreditConnector,
+    monkeypatch: pytest.MonkeyPatch,
+    audit_events: list[dict[str, Any]],
+) -> None:
+    async def search(*_args, **_kwargs):
+        return []
+
+    monkeypatch.setattr(policies, "search_policies", search)
+    assert tool_store.get_employee_balance(OWNER.user_id)["balance"] == 0
+    assert run_tool(OWNER, "search_policies", {"question": "annual leave policy"})["found"] is False
+    assert tool_store.get_ledger_entries() == []
+    assert tool_store.get_employee_balance(OWNER.user_id)["balance"] == 0
+    usage = [event for event in audit_events if event["event_type"] == "credit_usage"]
+    assert usage[0]["details"]["customer_credits_charged"] == 0
 
 
 @pytest.fixture

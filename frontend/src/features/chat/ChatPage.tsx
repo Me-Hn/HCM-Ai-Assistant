@@ -23,7 +23,6 @@ import type {
   ChatAnswer,
   ChatExport,
   ChatQuestion,
-  ChatSource,
 } from "../../lib/types";
 import { ExportAttachment } from "./ExportAttachment";
 import { historyFor, readMessages, type Message } from "./chatState";
@@ -110,24 +109,6 @@ function Composer({
       <p className="chat-hint">
         The assistant can make mistakes. Check important details with HR.
       </p>
-    </div>
-  );
-}
-
-function SourceChips({ sources }: { sources?: ChatSource[] }) {
-  if (!sources?.length) return null;
-  return (
-    <div className="source-chips" aria-label="Sources">
-      {sources.map((source, index) => (
-        <span
-          key={`${source.policy_id || source.policy_name}-${source.version}-${source.page_number}-${index}`}
-          className="source-chip"
-          title={`${source.policy_name}, version ${source.version}${source.page_number ? `, page ${source.page_number}` : ""}`}
-        >
-          {source.policy_id ? `${source.policy_id} · ` : ""}
-          {source.section || source.policy_name}
-        </span>
-      ))}
     </div>
   );
 }
@@ -367,7 +348,6 @@ export function ChatPage() {
                                 {message.content}
                               </ReactMarkdown>
                             </div>
-                            <SourceChips sources={message.sources} />
                             {message.export && (
                               <ExportAttachment
                                 messageId={message.id}

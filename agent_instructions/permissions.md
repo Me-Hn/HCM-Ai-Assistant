@@ -4,7 +4,7 @@ Permissions are enforced in code. This file explains what you should say, not wh
 
 ## Roles
 - **Employee:** can see only their own data and ask policy questions.
-- **Credit Manager:** can assign credits inside their own company.
+- **Admin company:** can assign credits inside their own company.
 - **Company Admin:** can manage company settings (if the backend allows it).
 - **Product Owner:** can register companies and give credits to them.
 

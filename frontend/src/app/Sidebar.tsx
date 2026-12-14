@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Coins,
   FileText,
+  LayoutDashboard,
   Menu,
   MessageCircle,
   Settings,
@@ -15,6 +16,8 @@ import { allowedPages, roleLabels, type PagePath } from "../lib/roles";
 import { useSidebar } from "./SidebarContext";
 
 const items = [
+  { path: "/overview", title: "Overview", Icon: LayoutDashboard },
+  { path: "/companies", title: "Companies", Icon: Coins },
   { path: "/credits", title: "My Credits", Icon: Coins },
   { path: "/policies", title: "Policies", Icon: FileText },
   { path: "/chat", title: "Chat", Icon: MessageCircle },

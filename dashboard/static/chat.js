@@ -16,7 +16,7 @@
     });
   });
 
-  function turn(label, text, className, source) {
+  function turn(label, text, className) {
     const box = document.createElement("div");
     box.className = `chat-turn ${className}`;
     const title = document.createElement("strong");
@@ -24,12 +24,6 @@
     const body = document.createElement("p");
     body.textContent = text;
     box.append(title, body);
-    if (source) {
-      const citation = document.createElement("p");
-      citation.className = "chat-source";
-      citation.textContent = source;
-      box.append(citation);
-    }
     messages.append(box);
     box.scrollIntoView({ block: "nearest" });
     return box;

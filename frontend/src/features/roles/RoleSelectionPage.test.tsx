@@ -82,6 +82,14 @@ describe("development identity flow", () => {
             balance: 10,
           });
         if (url.endsWith("/credits/ledger")) return response([]);
+        if (url.endsWith("/credits/pool"))
+          return response([{ id: "company-b", name: "Company B", credit_pool: 80 }]);
+        if (url.endsWith("/company/employees"))
+          return response([{ id: "employee-b1", name: "Employee B One", role: "employee", credit_balance: 10 }]);
+        if (url.endsWith("/credits/prices"))
+          return response({ Simple: 1, Standard: 2, Complex: 5 });
+        if (url.endsWith("/admin/companies"))
+          return response([{ id: "company-a", name: "Company A", credit_pool: 70 }]);
         if (url.endsWith("/policies"))
           return response([
             {
@@ -125,7 +133,7 @@ describe("development identity flow", () => {
       target: { value: "employee-b1" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Policy assistant")).toBeInTheDocument();
+    expect(await screen.findByText("Insights at a glance")).toBeInTheDocument();
     expect(requestToken(2)).toBe("Bearer employee:employee-b1");
     expect(screen.getByText("Company: Company B")).toBeInTheDocument();
     expect(screen.getByText("Employee: Employee B One")).toBeInTheDocument();
@@ -155,15 +163,15 @@ describe("development identity flow", () => {
     }
   });
 
-  it("skips employee for a credit manager and clears all selections on Switch role", async () => {
+  it("skips employee for an Admin company and clears all selections on Switch role", async () => {
     showApp();
-    fireEvent.click(screen.getByRole("button", { name: /^Credit Manager / }));
+    fireEvent.click(screen.getByRole("button", { name: /^Admin company / }));
     expect(await screen.findByText("Step 2 of 2")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Company"), {
       target: { value: "company-b" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Policy assistant")).toBeInTheDocument();
+    expect(await screen.findByText("Insights at a glance")).toBeInTheDocument();
     expect(
       screen.queryByLabelText("Registered employee"),
     ).not.toBeInTheDocument();
@@ -181,8 +189,8 @@ describe("development identity flow", () => {
   it("lets a product owner skip both selectors", async () => {
     showApp();
     fireEvent.click(screen.getByRole("button", { name: /^Product Owner / }));
-    expect(await screen.findByText("Policy assistant")).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Insights at a glance")).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     expect(requestToken(0)).toBe("Bearer product-owner");
     expect(screen.getByText("Company: platform")).toBeInTheDocument();
   });

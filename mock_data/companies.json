@@ -2,12 +2,12 @@
   {
     "id": "company-a",
     "name": "Company A",
-    "credit_pool": 61
+    "credit_pool": 74
   },
   {
     "id": "company-b",
     "name": "Company B",
-    "credit_pool": 80
+    "credit_pool": 25
   },
   {
     "id": "company-a98f4361-c408-4c49-82a5-00494c19546a",
@@ -17,6 +17,6 @@
   {
     "id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "name": "Sklinder dot com",
-    "credit_pool": 9998971
+    "credit_pool": 9998965
   }
 ]
