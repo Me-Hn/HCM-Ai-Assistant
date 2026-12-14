@@ -7,7 +7,6 @@ import { RoleSelectionPage } from "../features/roles/RoleSelectionPage";
 import { ChatPage } from "../features/chat/ChatPage";
 import { CreditsPage } from "../features/credits/CreditsPage";
 import { CompaniesPage } from "../features/companies/CompaniesPage";
-import { OverviewPage } from "../features/overview/OverviewPage";
 import { PoliciesPage } from "../features/policies/PoliciesPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { UsageInsightsPage } from "../features/usage/UsageInsightsPage";
@@ -16,7 +15,6 @@ import { CompanyModelsPage } from "../features/models/CompanyModelsPage";
 import { OwnerCreditsPage } from "../features/credits/OwnerCreditsPage";
 
 const pages = {
-  "/overview": <OverviewPage />,
   "/companies": <CompaniesPage />,
   "/credits": <CreditsPage />,
   "/usage": <CompanyUsagePage />,

@@ -1,7 +1,6 @@
 """Focused tests for export scoping and credit settlement."""
 
 import asyncio
-from io import BytesIO
 from pathlib import Path
 import shutil
 
@@ -12,7 +11,6 @@ from fastapi import Request
 from app.agent.data_requests import parse_data_request
 from app.auth import Identity, Role, get_current_user
 import app.audit.middleware as audit_middleware
-import app.api.chat as chat
 import app.credits.rules as credit_rules
 from app.main import app as agent_app
 from app.exports.catalog import ExportDenied, ExportInputError, validate_query
@@ -21,7 +19,6 @@ from app.exports.service import ExportJob
 from app.exports.settings import ExportSettings
 from app.connectors.mock import MockCreditConnector
 import app.exports.service as exports
-import app.tools.runner as runner
 import mock_server.main as mock_server
 from mock_server.main import app as mock_app
 
@@ -59,72 +56,6 @@ def test_chat_request_uses_previous_question_for_format() -> None:
     assert request.dataset == "company_credits"
     assert request.filters == {"credits_lt": 200}
     assert request.format == "excel"
-
-
-def test_product_owner_chat_creates_company_credit_excel_without_balance(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = Path(__file__).resolve().parents[1] / "mock_data"
-    for name in ("companies.json", "employee_credits.json", "price_list.json"):
-        shutil.copy(source / name, tmp_path / name)
-    (tmp_path / "credit_ledger.jsonl").touch()
-    connector = MockCreditConnector(tmp_path)
-    connector.save_employee_balance(OWNER.user_id, 0)
-    monkeypatch.setattr(credit_rules, "get_credit_connector", lambda: connector)
-
-    async def count(user, dataset, filters):
-        assert user == OWNER
-        assert dataset == "company_credits"
-        assert filters == {"credits_lt": 100}
-        return {"count": 2, "columns": ["company_id", "company_name", "credits"]}
-
-    async def rows(user, dataset, filters):
-        assert user == OWNER
-        assert dataset == "company_credits"
-        assert filters == {"credits_lt": 100}
-        return [
-            {"company_id": "company-a", "company_name": "Company A", "credits": 70},
-            {"company_id": "company-b", "company_name": "Company B", "credits": 80},
-        ]
-
-    async def settings():
-        return SETTINGS
-
-    async def audit(*_args, **_kwargs):
-        return None
-
-    def unexpected(*_args, **_kwargs):
-        raise AssertionError("Product owner must not use a spendable credit balance")
-
-    monkeypatch.setattr(exports, "fetch_count", count)
-    monkeypatch.setattr(exports, "fetch_rows", rows)
-    monkeypatch.setattr(exports, "read_export_settings", settings)
-    monkeypatch.setattr(exports, "_audit", audit)
-    monkeypatch.setattr(runner, "log_event", audit)
-    monkeypatch.setattr(exports, "check_amount", unexpected)
-    monkeypatch.setattr(exports, "charge", unexpected)
-    exports._JOBS.clear()
-
-    async def check():
-        reply = await chat.ask_policy_question(chat.ChatQuestion(
-            question="can you provide me the company which has less than 100 credits , in excel file"
-        ), OWNER)
-        assert "more credits" not in reply["answer"]
-        job = exports.get_job(OWNER, exports.UUID(reply["export"]["job_id"]))
-        assert job.task is not None
-        await job.task
-        assert job.status == "complete"
-        from openpyxl import load_workbook
-        sheet = load_workbook(BytesIO(job.content)).active
-        assert list(sheet.values) == [
-            ("company_id", "company_name", "credits"),
-            ("company-a", "Company A", 70),
-            ("company-b", "Company B", 80),
-        ]
-
-    asyncio.run(check())
-    assert connector.get_employee_balance(OWNER.user_id)["balance"] == 0
-    assert connector.get_ledger_entries() == []
 
 
 def test_mock_count_hides_rows_and_enforces_scope(mock_connector: None) -> None:

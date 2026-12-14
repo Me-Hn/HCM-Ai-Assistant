@@ -27,7 +27,7 @@ ROLE_LABELS = {
     "employee": "Employee",
     "manager": "Manager",
     "hr": "HR",
-    "credit_manager": "Admin company",
+    "credit_manager": "Credit manager",
     "product_owner": "Product owner",
 }
 SAFE_MESSAGES = {
@@ -208,65 +208,21 @@ def _register_routes(dashboard: FastAPI) -> None:
     @dashboard.get("/", response_class=HTMLResponse)
     async def home(request: Request) -> Response:
         session = await _authenticated_session(request)
-        role = session.identity["role"]
-        insights: dict[str, Any] = {}
-        errors: list[str] = []
-        if role == "product_owner":
-            companies, error = await _get_json(request, session, "/admin/companies", [])
-            if error:
-                errors.append(error)
-            low = sorted(
-                (company for company in companies if company["credit_pool"] < 100),
-                key=lambda company: company["credit_pool"],
-            )
-            insights = {
-                "companies": len(companies),
-                "pool_credits": sum(company["credit_pool"] for company in companies),
-                "low_pools": len(low),
-                "empty_pools": sum(company["credit_pool"] == 0 for company in companies),
-                "coverage": round((len(companies) - len(low)) / len(companies) * 100) if companies else 0,
-                "lowest": low[:5],
-            }
-        elif role == "credit_manager":
-            pools, pool_error = await _get_json(request, session, "/credits/pool", [])
-            employees, employee_error = await _get_json(request, session, "/company/employees", [])
-            policies, policy_error = await _get_json(request, session, "/policies", [])
-            errors.extend(error for error in (pool_error, employee_error, policy_error) if error)
-            people = [employee for employee in employees if employee["role"] == "employee"]
-            pool = pools[0]["credit_pool"] if pools else 0
-            employee_credits = sum(employee["credit_balance"] for employee in people)
-            available = pool + employee_credits
-            insights = {
-                "pool": pool,
-                "employees": len(people),
-                "without_credits": sum(employee["credit_balance"] == 0 for employee in people),
-                "active_policies": sum(policy["status"] == "active" for policy in policies),
-                "employee_credits": employee_credits,
-                "available": available,
-                "pool_share": round(pool / available * 100) if available else 0,
-                "lowest": sorted(people, key=lambda employee: employee["credit_balance"])[:4],
-            }
-        elif role == "employee":
-            balance, balance_error = await _get_json(request, session, "/credits/me", {})
-            prices, price_error = await _get_json(request, session, "/credits/prices", {})
-            errors.extend(error for error in (balance_error, price_error) if error)
-            credits = balance.get("balance", 0)
-            price = prices.get("Standard")
-            insights = {
-                "balance": credits,
-                "searches": credits // price if isinstance(price, int) and price > 0 else None,
-                "price": price,
-            }
-        credit_balance = insights.get("balance") if role == "employee" else insights.get("pool")
+        balance = None
+        if session.identity["role"] == "employee":
+            own, error = await _get_json(request, session, "/credits/me", {})
+            if not error:
+                balance = own.get("balance")
+        elif session.identity["role"] == "credit_manager":
+            pools, error = await _get_json(request, session, "/credits/pool", [])
+            if not error and pools:
+                balance = pools[0].get("credit_pool")
         return _render(
             request,
             "home.html",
             identity=session.identity,
             page_title="Dashboard",
-            insights=insights,
-            insights_ready=not errors and role in {"product_owner", "credit_manager", "employee"},
-            error=" ".join(dict.fromkeys(SAFE_MESSAGES[error] for error in errors)) or None,
-            credit_balance=credit_balance if not errors and isinstance(credit_balance, int) and credit_balance >= 0 else None,
+            credit_balance=balance if isinstance(balance, int) and balance >= 0 else None,
         )
 
     @dashboard.get("/companies", response_class=HTMLResponse)

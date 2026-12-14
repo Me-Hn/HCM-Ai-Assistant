@@ -15,7 +15,6 @@ from app.auth import Identity, Role
 from app.connectors.mock import ConnectorDataError, MockCreditConnector
 from app.credits import (
     AlreadyRefunded,
-    CreditError,
     CreditNotFound,
     InsufficientCredits,
     InvalidAmount,
@@ -68,17 +67,6 @@ def company_total(connector: MockCreditConnector, company_id: str) -> int:
         assert employee is not None
         employee_total += employee["balance"]
     return company["credit_pool"] + employee_total
-
-
-def test_product_owner_cannot_be_debited_directly(
-    credit_store: tuple[MockCreditConnector, list[dict[str, Any]]],
-) -> None:
-    connector, _ = credit_store
-    owner = user("product-owner", "platform", Role.PRODUCT_OWNER)
-    assert connector.get_employee_balance(owner.user_id)["balance"] == 0
-    with pytest.raises(CreditError, match="do not consume credits"):
-        run(credit_rules.charge(owner, "search_policies", "Standard"))
-    assert connector.get_ledger_entries() == []
 
 
 def test_credit_lifecycle_balances_ledger_and_audit(

@@ -18,7 +18,6 @@ from app.credits.rules import (
     get_own_balance,
     get_prices,
     give_company_credits,
-    is_credit_exempt,
     refund,
 )
 
@@ -40,6 +39,5 @@ __all__ = [
     "get_own_balance",
     "get_prices",
     "give_company_credits",
-    "is_credit_exempt",
     "refund",
 ]

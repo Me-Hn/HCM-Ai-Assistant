@@ -11,14 +11,14 @@
     "name": "Employee A One",
     "company_id": "company-a",
     "role": "employee",
-    "balance": 7
+    "balance": 21
   },
   {
     "user_id": "employee-a2",
     "name": "Employee A Two",
     "company_id": "company-a",
     "role": "employee",
-    "balance": 28
+    "balance": 0
   },
   {
     "user_id": "manager-b",
@@ -39,7 +39,7 @@
     "name": "Employee B Two",
     "company_id": "company-b",
     "role": "employee",
-    "balance": 42
+    "balance": 0
   },
   {
     "user_id": "product-owner",
@@ -96,12 +96,5 @@
     "company_id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "role": "employee",
     "balance": 10
-  },
-  {
-    "user_id": "employee-3f2ebd39-811e-4218-8fb4-57a21afebcd8",
-    "name": "Asad Ashraf",
-    "company_id": "company-a",
-    "role": "employee",
-    "balance": 28
   }
 ]

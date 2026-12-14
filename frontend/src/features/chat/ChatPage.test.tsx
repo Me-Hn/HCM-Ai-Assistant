@@ -47,26 +47,6 @@ describe("chat page", () => {
     expect(await screen.findByText("Recovered answer")).toBeInTheDocument();
   });
 
-  it("shows a grounded policy answer without a visible reference", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(true, 200, {
-      answer: "Employees must record attendance daily.",
-      sources: [{
-        policy_id: "HR-POL-00",
-        policy_name: "Attendance policy",
-        version: 1,
-        page_number: 1,
-      }],
-    })));
-    showChat();
-    fireEvent.change(screen.getByRole("textbox", { name: "Ask a question" }), {
-      target: { value: "What is the attendance policy?" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByText("Employees must record attendance daily.")).toBeInTheDocument();
-    expect(screen.queryByText(/HR-POL-00/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Sources")).not.toBeInTheDocument();
-  });
-
   it("shows an error and retries the same question", async () => {
     vi.stubGlobal(
       "fetch",

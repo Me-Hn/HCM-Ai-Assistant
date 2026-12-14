@@ -54,13 +54,6 @@ def test_identity_answer_does_not_invent_missing_name() -> None:
     )
 
 
-def test_credit_manager_identity_uses_admin_company_label() -> None:
-    manager = Identity(user_id="manager-a", company_id="company-a", role=Role.CREDIT_MANAGER)
-    response = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question="Who am I?"), manager))
-    assert "Admin company role" in response["answer"]
-    assert "credit manager" not in response["answer"]
-
-
 def test_identity_question_does_not_capture_policy_question() -> None:
     classification = classify_question("What is my leave policy?")
     assert classification.status == "supported"
@@ -231,37 +224,6 @@ def test_chat_uses_verified_identity_and_cites_policy(monkeypatch: pytest.Monkey
         "answer": "You receive 20 days of annual leave.",
         "sources": [{"policy_name": "Leave", "version": 2, "page_number": 3}],
     }
-
-
-def test_policy_answer_has_no_visible_reference_label(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def search(_user, _name, _inputs, *, complete):
-        return await complete({"found": True, "results": [{
-            "text": "Employees must record attendance daily.",
-            "source": {
-                "policy_code": "HR-POL-00",
-                "policy_name": "Attendance policy",
-                "section": "Attendance policy",
-                "version": 1,
-                "page_number": 1,
-            },
-        }]}, uuid4())
-
-    async def generate(_question, _matches, *, tenant_id=None):
-        return answering.GroundedAnswer(
-            supported=True,
-            answer="Employees must record attendance daily.",
-            source_ids=[1],
-        )
-
-    monkeypatch.setattr(chat, "run_tool", search)
-    monkeypatch.setattr(chat, "generate_grounded_answer", generate)
-    reply = asyncio.run(chat.ask_policy_question(
-        chat.ChatQuestion(question="What is the attendance policy?"), USER,
-    ))
-    assert reply["answer"] == "Employees must record attendance daily."
-    assert reply["sources"][0]["policy_id"] == "HR-POL-00"
 
 
 def test_chat_rewrites_leave_follow_up_without_passing_history_to_search(

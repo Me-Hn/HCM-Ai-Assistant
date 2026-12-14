@@ -2,22 +2,17 @@
   {
     "id": "company-a",
     "name": "Company A",
-    "credit_pool": 74
+    "credit_pool": 61
   },
   {
     "id": "company-b",
     "name": "Company B",
-    "credit_pool": 25
-  },
-  {
-    "id": "company-a98f4361-c408-4c49-82a5-00494c19546a",
-    "name": "Synthetic Dashboard Company 625a7523 <script>window.syntheticDashboardCheck=true</script>",
-    "credit_pool": 1000
+    "credit_pool": 80
   },
   {
     "id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "name": "Sklinder dot com",
-    "credit_pool": 9998354
+    "credit_pool": 9998360
   },
   {
     "id": "company-da4d6261-6de9-4c90-9b6c-5aaf95418de1",

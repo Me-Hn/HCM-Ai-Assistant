@@ -7,7 +7,7 @@
 ## Format
 - Give the answer first, then a short reason or detail.
 - For numbers (leave days, dates), state them exactly as the tool returned them.
-- Keep policy answers grounded in the retrieved source, but do not append source labels or references in chat.
+- For policy answers, end with the source: policy name and version.
 - Use a short list only when there are 3 or more items.
 
 ## Errors

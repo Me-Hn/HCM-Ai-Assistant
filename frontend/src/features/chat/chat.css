@@ -217,6 +217,20 @@
   padding: 7px 10px;
   text-align: left;
 }
+.source-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0;
+}
+.source-chip {
+  border-radius: 999px;
+  padding: 5px 9px;
+  background: #fff;
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+  font-size: 12px;
+}
 .export-attachment {
   margin: 4px 0 12px;
 }

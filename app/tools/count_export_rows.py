@@ -1,4 +1,3 @@
-
 """Return only a dataset's count and column names."""
 
 from typing import Any
