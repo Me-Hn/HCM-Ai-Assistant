@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Coins } from "lucide-react";
 import { apiRequest } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { CompanyPool, CreditBalance } from "../../lib/types";
+import { CreditToken } from "./CreditToken";
 
 export const CREDIT_BALANCE_CHANGED = "hcm-credit-balance-changed";
 
@@ -18,7 +18,7 @@ export function CreditIndicator() {
   const balance = result?.identityKey === identityKey ? result.balance : null;
 
   useEffect(() => {
-    if (role !== "employee" && role !== "credit_manager") return;
+    if (!role) return;
     let current = true;
     let requestId = 0;
     async function refresh() {
@@ -26,11 +26,14 @@ export function CreditIndicator() {
       setLoading(true);
       setResult(null);
       try {
-        const value =
-          role === "employee"
-            ? (await apiRequest<CreditBalance>("/credits/me")).balance
-            : (await apiRequest<CompanyPool[]>("/credits/pool"))[0]
-                ?.credit_pool;
+        const value = role === "employee"
+          ? (await apiRequest<CreditBalance>("/credits/me")).balance
+          : role === "credit_manager"
+            ? (await apiRequest<CompanyPool[]>("/credits/pool"))[0]?.credit_pool
+            : (await apiRequest<CompanyPool[]>("/credits/pool")).reduce(
+                (total, company) => total + company.credit_pool,
+                0,
+              );
         if (
           current &&
           id === requestId &&
@@ -55,19 +58,7 @@ export function CreditIndicator() {
     };
   }, [role, identityKey]);
 
-  if (role !== "employee" && role !== "credit_manager") return null;
-  const label =
-    role === "credit_manager" ? "Company pool" : "Available credits";
-  return (
-    <span
-      className="inline-flex items-center gap-2 rounded-full border border-ink/10 px-3 py-1 text-sm"
-      role="status"
-      aria-label={`${label}: ${loading ? "Loading" : balance === null ? "Unavailable" : balance}`}
-    >
-      <Coins size={16} aria-hidden="true" />
-      <span>
-        {label}: {loading ? "Loading…" : (balance ?? "Unavailable")}
-      </span>
-    </span>
-  );
+  if (!role) return null;
+  const label = role === "employee" ? "Available credits" : role === "credit_manager" ? "Company pool" : "Company pools";
+  return <CreditToken balance={balance} loading={loading} label={label} role={role} />;
 }

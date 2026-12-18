@@ -80,6 +80,80 @@ def test_company_scope_and_hidden_provider_fields(monkeypatch):
     assert request("/usage/company/credits?company=b", manager).json()["credits_left"] == 3
 
 
+def test_credit_overview_scopes_company_and_employee_data(monkeypatch):
+    monkeypatch.setattr(api, "credit_snapshot", lambda: (Connector().list_companies(),
+                         {cid: Connector().list_company_employees(cid) for cid in ("a", "b")},
+                         Connector().get_ledger_entries()))
+    monkeypatch.setattr(api, "thresholds", lambda: asyncio.sleep(0, result=(Decimal(20), Decimal(5))))
+    employee = Identity(user_id="a1", company_id="a", role=Role.EMPLOYEE)
+    manager = Identity(user_id="manager-a", company_id="a", role=Role.CREDIT_MANAGER)
+    owner = Identity(user_id="owner", company_id="platform", role=Role.PRODUCT_OWNER)
+
+    own = request("/usage/overview?company_id=b", employee)
+    assert own.status_code == 200
+    assert own.json()["employee"]["credits_used"] == 5
+    assert "Bravo" not in own.text and "Bob" not in own.text
+    assert own.headers["cache-control"] == "no-store"
+
+    company = request("/usage/overview?company_id=b", manager)
+    assert company.status_code == 200
+    assert company.json()["company"]["credits_left"] == 3
+    assert [row["name"] for row in company.json()["employees"]] == ["Alice"]
+    assert "Bravo" not in company.text and "Bob" not in company.text
+
+    all_companies = request("/usage/overview", owner)
+    assert [row["name"] for row in all_companies.json()["companies"]] == ["Acme", "Bravo"]
+    assert all_companies.json()["employees"] == []
+    selected = request("/usage/overview?company_id=b", owner)
+    assert [row["name"] for row in selected.json()["employees"]] == ["Bob"]
+    assert request("/usage/overview?company_id=missing", owner).status_code == 404
+
+
+def test_my_credit_summary_uses_scoped_balances_and_net_ledger_usage(monkeypatch):
+    connector = Connector()
+    entries = connector.get_ledger_entries()
+    entries[-1] = {**entries[-1], "time": date.today().isoformat()}
+    entries.extend([
+        {"id": "charged-b", "time": date.today().isoformat(), "type": "charged",
+         "company_id": "b", "user_id": "b1", "amount": 3, "request_id": "c2"},
+        {"id": "refunded-b", "time": date.today().isoformat(), "type": "refunded",
+         "company_id": "b", "user_id": "b1", "amount": 3, "charge_id": "charged-b", "request_id": "r2"},
+    ])
+    monkeypatch.setattr(api, "credit_snapshot", lambda: (
+        connector.list_companies(),
+        {cid: connector.list_company_employees(cid) for cid in ("a", "b")}, entries,
+    ))
+    employee = request("/usage/credit-summary", Identity(user_id="a1", company_id="a", role=Role.EMPLOYEE))
+    assert employee.json()["available"] == 1
+    assert employee.json()["employee_available"] == 0
+    assert employee.json()["recorded_allocations"] == 20
+    assert employee.json()["assigned"] == 6
+    assert employee.json()["consumed"] == 5
+    assert employee.json()["daily"][-1]["credits_used"] == 5
+    assert "b1" not in employee.text and "credit_pool" not in employee.text
+    manager = request("/usage/credit-summary", Identity(user_id="manager-a", company_id="a", role=Role.CREDIT_MANAGER))
+    assert manager.json()["available"] == 2
+    assert manager.json()["employee_available"] == 1
+    assert manager.json()["assigned"] == 8
+    assert manager.json()["recorded_allocations"] == 100
+    assert manager.json()["consumed"] == 5
+    owner = request("/usage/credit-summary", Identity(user_id="owner", company_id="platform", role=Role.PRODUCT_OWNER))
+    assert owner.json()["available"] == 82
+    assert owner.json()["employee_available"] == 11
+    assert owner.json()["assigned"] == 98
+    assert owner.json()["recorded_allocations"] == 200
+    assert owner.json()["consumed"] == 5
+    assert owner.headers["cache-control"] == "no-store"
+    selected = request("/usage/credit-summary?company_id=b", Identity(user_id="owner", company_id="platform", role=Role.PRODUCT_OWNER))
+    assert selected.json()["available"] == 80
+    assert selected.json()["employee_available"] == 10
+    assert selected.json()["consumed"] == 0
+    assert selected.json()["scope_company_id"] == "b"
+    assert selected.json()["daily"][-1]["credits_used"] == 0
+    assert request("/usage/credit-summary?company_id=b", Identity(user_id="manager-a", company_id="a", role=Role.CREDIT_MANAGER)).status_code == 403
+    assert request("/usage/credit-summary?company_id=missing", Identity(user_id="owner", company_id="platform", role=Role.PRODUCT_OWNER)).status_code == 404
+
+
 def test_threshold_boundaries():
     assert low_credit_level(21, 100, Decimal(20), Decimal(5)) is None
     assert low_credit_level(20, 100, Decimal(20), Decimal(5)) == "warning"

@@ -16,6 +16,8 @@ from app.credits import (
     get_own_balance,
     get_prices,
     give_company_credits,
+    return_company_credits,
+    return_employee_credits,
 )
 
 
@@ -71,6 +73,29 @@ async def assign_credits_route(
         request_id=idempotency_key or request.state.request_id,
     )
     return {"status": "assigned"}
+
+
+@router.post("/credits/return")
+async def return_employee_credits_route(
+    request: Request,
+    body: AssignCreditsRequest,
+    user: Annotated[Identity, Depends(require(Action.RETURN_EMPLOYEE_CREDITS))],
+    idempotency_key: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    return await return_employee_credits(user, body.employee_id, body.amount,
+                                         request_id=idempotency_key or request.state.request_id)
+
+
+@router.post("/admin/companies/{company_id}/credits/return")
+async def return_company_credits_route(
+    request: Request,
+    company_id: Annotated[str, Path(min_length=1, pattern=r".*\S.*")],
+    body: GiveCreditsRequest,
+    user: Annotated[Identity, Depends(require(Action.RETURN_COMPANY_CREDITS))],
+    idempotency_key: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    return await return_company_credits(user, company_id.strip(), body.amount,
+                                        request_id=idempotency_key or request.state.request_id)
 
 
 @router.get("/credits/me")

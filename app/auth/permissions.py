@@ -10,9 +10,15 @@ class Action(StrEnum):
     ASK_POLICY_QUESTION = "ask_policy_question"
     VIEW_OWN_DATA = "view_own_data"
     ASSIGN_CREDITS = "assign_credits"
+    RETURN_EMPLOYEE_CREDITS = "return_employee_credits"
     REGISTER_EMPLOYEE = "register_employee"
+    DEACTIVATE_EMPLOYEE = "deactivate_employee"
+    ACTIVATE_EMPLOYEE = "activate_employee"
+    DEACTIVATE_COMPANY = "deactivate_company"
+    ACTIVATE_COMPANY = "activate_company"
     REGISTER_COMPANY = "register_company"
     GIVE_COMPANY_CREDITS = "give_company_credits"
+    RETURN_COMPANY_CREDITS = "return_company_credits"
     VIEW_CREDIT_POOL = "view_credit_pool"
     VIEW_CREDIT_LEDGER = "view_credit_ledger"
     VIEW_COMPANIES = "view_companies"
@@ -46,7 +52,10 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.ASK_POLICY_QUESTION,
             Action.VIEW_OWN_DATA,
             Action.ASSIGN_CREDITS,
+            Action.RETURN_EMPLOYEE_CREDITS,
             Action.REGISTER_EMPLOYEE,
+            Action.DEACTIVATE_EMPLOYEE,
+            Action.ACTIVATE_EMPLOYEE,
             Action.VIEW_CREDIT_POOL,
             Action.VIEW_CREDIT_PRICES,
             Action.MANAGE_POLICIES,
@@ -63,7 +72,10 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.ASK_POLICY_QUESTION,
             Action.VIEW_OWN_DATA,
             Action.REGISTER_COMPANY,
+            Action.DEACTIVATE_COMPANY,
+            Action.ACTIVATE_COMPANY,
             Action.GIVE_COMPANY_CREDITS,
+            Action.RETURN_COMPANY_CREDITS,
             Action.VIEW_CREDIT_POOL,
             Action.VIEW_CREDIT_LEDGER,
             Action.VIEW_COMPANIES,

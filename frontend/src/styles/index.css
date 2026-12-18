@@ -7,13 +7,13 @@
   font-size: 15px;
   color: var(--ink);
   background: var(--bg-app);
-  --bg-app: #fdf7ec;
-  --surface: #fff;
-  --ink: #1f1b2d;
-  --ink-muted: #5b5668;
-  --accent: #7042a9;
-  --accent-soft: #efe7f8;
-  --border: #e8e0d0;
+  --bg-app: #f6f8fc;
+  --surface: #ffffff;
+  --ink: #0b1f3a;
+  --ink-muted: #52647b;
+  --accent: #142f56;
+  --accent-soft: #e9f0f8;
+  --border: #dce5f0;
   --danger: #b6291e;
   --success: #226e4e;
 }
@@ -47,19 +47,19 @@ button:disabled {
 }
 
 .app-card {
-  @apply rounded-2xl bg-surface p-6 shadow-soft;
+  @apply rounded-2xl border border-border bg-surface p-6 shadow-soft;
 }
 .app-button {
-  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 font-medium text-white transition-colors duration-150 hover:bg-[#60338f] disabled:hover:bg-accent;
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-accent bg-accent px-5 py-2 font-semibold text-white shadow-sm transition-colors duration-150 hover:bg-[#244b78] disabled:hover:bg-accent;
 }
 .app-button-secondary {
-  @apply border border-border bg-surface text-ink hover:bg-accent-soft disabled:hover:bg-surface;
+  @apply border border-border bg-surface text-accent shadow-none hover:border-accent hover:bg-accent-soft disabled:hover:bg-surface;
 }
 .app-field {
   @apply w-full rounded-xl border border-border bg-surface px-3 py-2 text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2;
 }
 .app-field:focus {
-  --tw-ring-color: #7042a933;
+  --tw-ring-color: #142f5633;
 }
 .app-label {
   @apply mb-2 block text-sm font-medium text-ink;
@@ -123,8 +123,8 @@ button:disabled {
   flex-direction: column;
   width: 260px;
   padding: 28px 16px 20px;
-  background: var(--bg-app);
-  border-right: 1px solid var(--border);
+  background: #0b1f3a;
+  border-right: 1px solid #193958;
 }
 .sidebar-top {
   display: flex;
@@ -138,11 +138,12 @@ button:disabled {
   gap: 12px;
   font-weight: 600;
   font-size: 17px;
+  color: #ffffff;
 }
 .sidebar-brand svg,
 .sidebar-group svg,
 .sidebar-link svg {
-  color: var(--accent);
+  color: #c2d7ee;
   flex: none;
 }
 .sidebar-group {
@@ -156,12 +157,12 @@ button:disabled {
   background: transparent;
   text-align: left;
   font-size: 14px;
-  color: var(--ink);
+  color: #eaf1fa;
   transition: background 0.15s;
 }
 .sidebar-group:hover,
 .sidebar-link:hover {
-  background: var(--accent-soft);
+  background: #193958;
 }
 .sidebar-group span {
   flex: 1;
@@ -198,15 +199,21 @@ button:disabled {
   min-height: 44px;
   border-radius: 12px;
   padding: 9px 12px;
-  color: var(--ink-muted);
+  color: #c1d2e5;
   font-size: 14px;
   text-decoration: none;
   transition: background 0.15s;
 }
 .sidebar-link-active {
-  background: var(--accent-soft);
-  color: var(--ink);
+  background: #e9f0f8;
+  color: #0b1f3a;
   font-weight: 500;
+}
+.sidebar-link-active:hover {
+  background: #e9f0f8;
+}
+.sidebar-link-active svg {
+  color: #142f56;
 }
 .sidebar-footer {
   display: flex;
@@ -214,16 +221,17 @@ button:disabled {
   gap: 5px;
   margin-top: auto;
   padding: 18px 12px 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid #36516e;
   font-size: 13px;
+  color: #c1d2e5;
 }
 .sidebar-footer a {
-  color: var(--accent);
+  color: #ffffff;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .sidebar-role {
-  color: var(--ink);
+  color: #ffffff;
   font-weight: 500;
 }
 .mobile-bar,
@@ -274,6 +282,84 @@ button:disabled {
     inset: 0;
     width: 100%;
     border: 0;
-    background: #1f1b2d66;
+    background: #0b1f3a99;
+  }
+}
+
+.role-selection {
+  position: relative;
+}
+.role-choice-card {
+  position: relative;
+  overflow: hidden;
+  border-color: #d7e3ef;
+  box-shadow: 0 16px 38px #0b1f3a0a;
+  transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+.role-choice-card::before {
+  content: "";
+  position: absolute;
+  top: -85px;
+  right: -75px;
+  width: 170px;
+  height: 170px;
+  border-radius: 50%;
+  background: #e9f0f8;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.role-choice-card:hover,
+.role-choice-card:focus-within {
+  transform: translateY(-6px);
+  border-color: #8ba8c8;
+  box-shadow: 0 22px 46px #0b1f3a18;
+}
+.role-choice-button {
+  position: relative;
+  z-index: 1;
+  min-height: 245px;
+}
+.role-choice-button:disabled {
+  opacity: 1;
+}
+.role-choice-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 17px;
+  color: #ffffff;
+  background: #142f56;
+  box-shadow: 0 7px 16px #0b1f3a24;
+}
+.role-choice-number {
+  color: #8195ac;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.role-choice-action svg {
+  transition: transform 200ms ease;
+}
+.role-choice-card:hover .role-choice-action svg,
+.role-choice-card:focus-within .role-choice-action svg {
+  transform: translateX(5px);
+}
+.role-choice-selected {
+  border-color: #142f56;
+  animation: role-card-select 360ms ease both;
+}
+@keyframes role-card-select {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-9px) scale(1.035); }
+  100% { transform: translateY(-3px) scale(1.01); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .role-choice-card,
+  .role-choice-action svg {
+    transition: none;
+  }
+  .role-choice-selected {
+    animation: none;
   }
 }

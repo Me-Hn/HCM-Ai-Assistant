@@ -13,7 +13,7 @@ class CreateExportJobInput(BaseModel):
 
     dataset: str
     filters: dict[str, Any] = Field(default_factory=dict)
-    format: Literal["table", "csv", "excel", "pdf"]
+    format: Literal["table", "csv", "excel", "pdf", "docx"]
 
 
 def validate_inputs(inputs: dict[str, Any]) -> CreateExportJobInput:

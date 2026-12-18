@@ -8,6 +8,9 @@ class CompanyRecord(TypedDict):
     id: str
     name: str
     credit_pool: int
+    active: NotRequired[bool]
+    deactivated_at: NotRequired[str]
+    returned_credits: NotRequired[int]
 
 
 class EmployeeCreditRecord(TypedDict):
@@ -16,6 +19,7 @@ class EmployeeCreditRecord(TypedDict):
     company_id: str
     role: str
     balance: int
+    active: NotRequired[bool]
 
 
 class CompanyEmployeeRecord(TypedDict):
@@ -23,6 +27,9 @@ class CompanyEmployeeRecord(TypedDict):
     name: str
     role: str
     credit_balance: int
+    active: NotRequired[bool]
+    deactivated_at: NotRequired[str]
+    reclaimed_credits: NotRequired[int]
 
 
 class LedgerEntry(TypedDict):
@@ -50,9 +57,17 @@ class CreditConnector(Protocol):
 
     def list_companies(self) -> list[CompanyRecord]: ...
 
+    def deactivate_company(self, company_id: str, actor_id: str) -> CompanyRecord | None: ...
+
+    def activate_company(self, company_id: str, actor_id: str) -> CompanyRecord | None: ...
+
     def register_company(self, name: str) -> CompanyRecord: ...
 
     def register_employee(self, company_id: str, name: str) -> CompanyEmployeeRecord: ...
+
+    def deactivate_employee(self, company_id: str, user_id: str) -> CompanyEmployeeRecord | None: ...
+
+    def activate_employee(self, company_id: str, user_id: str) -> CompanyEmployeeRecord | None: ...
 
     def list_company_employees(
         self,

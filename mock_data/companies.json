@@ -2,21 +2,32 @@
   {
     "id": "company-a",
     "name": "Company A",
-    "credit_pool": 61
+    "credit_pool": 8996
   },
   {
     "id": "company-b",
     "name": "Company B",
-    "credit_pool": 80
+    "credit_pool": 10085
   },
   {
     "id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "name": "Sklinder dot com",
-    "credit_pool": 9998360
+    "credit_pool": 0,
+    "deactivated_at": "2026-12-17T09:30:56.297966+00:00",
+    "active": true,
+    "returned_credits": 10009940
   },
   {
     "id": "company-da4d6261-6de9-4c90-9b6c-5aaf95418de1",
     "name": "Insights Demo Low Credits",
-    "credit_pool": 3
+    "credit_pool": 0,
+    "active": false,
+    "deactivated_at": "2026-12-18T06:30:56.748151+00:00",
+    "returned_credits": 10003
+  },
+  {
+    "id": "company-7b8baee7-3901-4014-a92c-e983ff6b44b9",
+    "name": "Alpha orbit",
+    "credit_pool": 0
   }
 ]

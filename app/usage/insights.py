@@ -62,12 +62,16 @@ def credit_totals(entries: list[dict], start: date, end: date,
     refunded = {entry.get("charge_id") for entry in scope if entry["type"] == "refunded"}
     in_period = lambda entry: start.isoformat() <= entry["time"][:10] <= end.isoformat()
     allocation_type = "assigned" if employee_id is not None else "given"
-    given = sum(entry["amount"] for entry in scope if entry["type"] == allocation_type and in_period(entry))
+    return_type = "returned_to_company" if employee_id is not None else "returned_to_owner"
+    return_types = {return_type, "reclaimed"} if employee_id is not None else {return_type}
+    given = sum(entry["amount"] for entry in scope if entry["type"] == allocation_type and in_period(entry)) - sum(
+        entry["amount"] for entry in scope if entry["type"] in return_types and in_period(entry))
     used = sum(entry["amount"] for entry in charges.values() if entry["id"] not in refunded and in_period(entry))
     latest = max((entry for entry in scope if entry["type"] == allocation_type),
                  key=lambda entry: entry["time"], default=None)
     cycle = latest["id"] if latest else "initial"
-    lifetime_given = sum(entry["amount"] for entry in scope if entry["type"] == allocation_type)
+    lifetime_given = sum(entry["amount"] for entry in scope if entry["type"] == allocation_type) - sum(
+        entry["amount"] for entry in scope if entry["type"] in return_types)
     return {"given": given, "used": used, "cycle": cycle, "lifetime_given": lifetime_given}
 
 

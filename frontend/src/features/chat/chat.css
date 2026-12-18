@@ -60,7 +60,7 @@
   border: 1px solid var(--border);
   border-radius: 24px;
   background: white;
-  box-shadow: 0 12px 30px #2d20410f;
+  box-shadow: 0 12px 30px #0b1f3a0f;
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
@@ -68,8 +68,8 @@
 .chat-composer:focus-within {
   border-color: var(--accent);
   box-shadow:
-    0 0 0 3px #7042a91f,
-    0 12px 30px #2d20410f;
+    0 0 0 3px #142f561f,
+    0 12px 30px #0b1f3a0f;
 }
 .chat-composer textarea {
   width: 100%;
@@ -89,6 +89,24 @@
 .composer-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+.composer-copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.composer-copy-button:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .send-button {
   display: grid;
@@ -101,7 +119,7 @@
   color: white;
 }
 .send-button:hover:not(:disabled) {
-  background: #60338f;
+  background: #244b78;
 }
 .chat-hint {
   margin: 10px 4px 0;
@@ -150,7 +168,7 @@
   justify-content: flex-end;
 }
 .user-bubble {
-  max-width: 75%;
+  max-width: 100%;
   padding: 12px 16px;
   border-radius: 18px 18px 4px 18px;
   background: var(--accent-soft);
@@ -234,6 +252,12 @@
 .export-attachment {
   margin: 4px 0 12px;
 }
+.export-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
 .export-attachment p {
   margin: 0 0 8px;
   color: var(--ink-muted);
@@ -246,6 +270,16 @@
   display: flex;
   gap: 12px;
   margin-top: 8px;
+}
+.user-message-content {
+  display: flex;
+  max-width: min(85%, 720px);
+  flex-direction: column;
+  align-items: flex-end;
+}
+.user-message-tools {
+  justify-content: flex-end;
+  margin-top: 6px;
 }
 .message-tools button {
   display: flex;

@@ -1,5 +1,6 @@
 import type {
   ChatExport,
+  ChatExportOffer,
   ChatHistoryMessage,
   ChatSource,
 } from "../../lib/types";
@@ -10,6 +11,7 @@ export type Message = {
   content: string;
   sources?: ChatSource[];
   export?: ChatExport;
+  offer?: ChatExportOffer;
   question?: string;
   status?: number;
 };

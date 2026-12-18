@@ -60,7 +60,7 @@ async def give_company_credits(
     connector = get_credit_connector()
     with connector.transaction():
         company = connector.get_company(company_id)
-        if company is None:
+        if company is None or not company.get("active", True):
             raise CreditNotFound(f"Company '{company_id}' was not found")
         if company["credit_pool"] < 0:
             raise CreditError("Company credit pool is invalid")
@@ -106,13 +106,13 @@ async def assign_credits(
     connector = get_credit_connector()
     with connector.transaction():
         employee = connector.get_employee_balance(employee_id)
-        if employee is None or employee["role"] != Role.EMPLOYEE.value:
+        if employee is None or employee["role"] != Role.EMPLOYEE.value or not employee.get("active", True):
             raise CreditNotFound(f"Employee '{employee_id}' was not found")
         if not same_company(credit_manager, employee["company_id"]):
             raise PermissionDenied("Credit managers can assign only in their company")
 
         company = connector.get_company(credit_manager.company_id)
-        if company is None:
+        if company is None or not company.get("active", True):
             raise CreditNotFound(
                 f"Company '{credit_manager.company_id}' was not found"
             )
@@ -148,6 +148,77 @@ async def assign_credits(
             raise
 
     await _audit_move(credit_manager, "assign_credits", entry)
+    return entry
+
+
+async def return_employee_credits(
+    manager: Identity, employee_id: str, amount: int, *, request_id: UUID | None = None,
+) -> LedgerEntry:
+    """Return unused employee credits to the manager's company pool."""
+    _validate_amount(amount)
+    if not can(manager, Action.RETURN_EMPLOYEE_CREDITS):
+        raise PermissionDenied("Only a company admin can return employee credits")
+    connector = get_credit_connector()
+    with connector.transaction():
+        employee = connector.get_employee_balance(employee_id)
+        if employee is None or employee["role"] != Role.EMPLOYEE.value:
+            raise CreditNotFound(f"Employee '{employee_id}' was not found")
+        if employee["company_id"] != manager.company_id:
+            raise PermissionDenied("Employee does not belong to your company")
+        company = connector.get_company(manager.company_id)
+        if company is None:
+            raise CreditNotFound(f"Company '{manager.company_id}' was not found")
+        prior = _prior_movement(connector, request_id, "returned_to_company", manager.company_id, employee_id, amount)
+        if prior is not None:
+            return prior
+        if employee["balance"] < amount:
+            raise InsufficientCredits("Employee does not have that many unused credits")
+        if employee["balance"] < 0 or company["credit_pool"] < 0:
+            raise CreditError("Stored credit balance is invalid")
+        entry = _ledger_entry(movement_type="returned_to_company", company_id=manager.company_id,
+                              user_id=employee_id, amount=amount, balance_after=employee["balance"] - amount,
+                              request_id=request_id)
+        connector.save_employee_balance(employee_id, employee["balance"] - amount)
+        try:
+            connector.save_company_pool(manager.company_id, company["credit_pool"] + amount)
+            connector.append_ledger_entry(entry)
+        except Exception:
+            connector.save_employee_balance(employee_id, employee["balance"])
+            connector.save_company_pool(manager.company_id, company["credit_pool"])
+            raise
+    await _audit_move(manager, "return_employee_credits", entry)
+    return entry
+
+
+async def return_company_credits(
+    owner: Identity, company_id: str, amount: int, *, request_id: UUID | None = None,
+) -> LedgerEntry:
+    """Remove unused credits from a company pool and record the return."""
+    _validate_amount(amount)
+    if not can(owner, Action.RETURN_COMPANY_CREDITS):
+        raise PermissionDenied("Only the product owner can return company credits")
+    connector = get_credit_connector()
+    with connector.transaction():
+        company = connector.get_company(company_id)
+        if company is None:
+            raise CreditNotFound(f"Company '{company_id}' was not found")
+        prior = _prior_movement(connector, request_id, "returned_to_owner", company_id, owner.user_id, amount)
+        if prior is not None:
+            return prior
+        if company["credit_pool"] < amount:
+            raise InsufficientCredits("Company pool does not have that many unused credits")
+        if company["credit_pool"] < 0:
+            raise CreditError("Company credit pool is invalid")
+        entry = _ledger_entry(movement_type="returned_to_owner", company_id=company_id,
+                              user_id=owner.user_id, amount=amount,
+                              balance_after=company["credit_pool"] - amount, request_id=request_id)
+        connector.save_company_pool(company_id, company["credit_pool"] - amount)
+        try:
+            connector.append_ledger_entry(entry)
+        except Exception:
+            connector.save_company_pool(company_id, company["credit_pool"])
+            raise
+    await _audit_move(owner, "return_company_credits", entry)
     return entry
 
 
@@ -424,11 +495,14 @@ def _spendable_balance(
     except ValueError as error:
         raise PermissionDenied("Unknown credit account role") from error
     employee = _own_balance(connector, user)
+    if not employee.get("active", True):
+        raise PermissionDenied("This employee account is deactivated")
     if employee["role"] != role.value:
         raise PermissionDenied("The credit account role does not match the verified user")
     if employee["balance"] < 0:
         raise CreditError("Stored credit balance is invalid")
-    if role is not Role.PRODUCT_OWNER and connector.get_company(user.company_id) is None:
+    company = connector.get_company(user.company_id) if role is not Role.PRODUCT_OWNER else None
+    if role is not Role.PRODUCT_OWNER and (company is None or not company.get("active", True)):
         raise CreditNotFound("Company was not found for this credit account")
     return employee
 
@@ -444,7 +518,7 @@ def _billable_balance(connector: CreditConnector, user: Identity) -> tuple[int, 
         ):
             raise PermissionDenied("The credit account does not match the verified manager")
         company = connector.get_company(user.company_id)
-        if company is None:
+        if company is None or not company.get("active", True):
             raise CreditNotFound(f"Company '{user.company_id}' was not found")
         if company["credit_pool"] < 0:
             raise CreditError("Company credit pool is invalid")

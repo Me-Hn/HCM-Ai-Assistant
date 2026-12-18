@@ -1,6 +1,7 @@
 """Tests for tool validation, credits, execution, and audit behavior."""
 
 import asyncio
+import json
 from pathlib import Path
 import shutil
 from typing import Any, Callable
@@ -45,11 +46,20 @@ def tool_store(
     del tool_audit_records
     for filename in ("companies.json", "employee_credits.json", "price_list.json"):
         shutil.copy(PROJECT_ROOT / "mock_data" / filename, tmp_path / filename)
+    employee_path = tmp_path / "employee_credits.json"
+    employees = json.loads(employee_path.read_text())
+    for employee in employees:
+        if employee["user_id"] in {EMPLOYEE.user_id, NO_CREDITS.user_id}:
+            employee["active"] = True
+            employee.pop("deactivated_at", None)
+            employee.pop("reclaimed_credits", None)
+    employee_path.write_text(json.dumps(employees))
     (tmp_path / "credit_ledger.jsonl").touch()
     connector = MockCreditConnector(tmp_path)
     connector.save_employee_balance(EMPLOYEE.user_id, 10)
     connector.save_employee_balance(NO_CREDITS.user_id, 0)
     monkeypatch.setattr(credit_rules, "get_credit_connector", lambda: connector)
+    monkeypatch.setattr(chat, "get_credit_connector", lambda: connector)
     return connector
 
 

@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from app.audit import log_event
-from app.auth import Identity
+from app.auth import Identity, Role
 from app.credits import InsufficientCredits, charge, check_amount, refund
 from app.exports.backend import ExportBackendError, fetch_count, fetch_rows
 from app.exports.catalog import COLUMNS, ExportDenied, ExportInputError, validate_query
@@ -38,6 +38,7 @@ class ExportJob:
     count: int
     columns: list[str]
     expires_at: datetime
+    filters: dict[str, Any] = field(default_factory=dict)
     status: str = "queued"
     content: bytes | None = None
     media_type: str | None = None
@@ -59,7 +60,7 @@ async def create_job(
     user: Identity, dataset: str, filters: dict[str, Any], format_name: str,
 ) -> dict:
     request_id = uuid4()
-    if format_name not in {"table", "csv", "excel", "pdf"}:
+    if format_name not in {"table", "csv", "excel", "pdf", "docx"}:
         raise ExportInputError("Format is not supported")
     try:
         clean = validate_query(user, dataset, filters)
@@ -75,7 +76,7 @@ async def create_job(
             if format_name == "table":
                 return {"status": "too_many_rows", "suggest_file": True, **counted}
             raise ExportLimitError("Export exceeds the configured row limit")
-        if not check_amount(user, settings.price_for(format_name)):
+        if user.role is not Role.PRODUCT_OWNER and not check_amount(user, settings.price_for(format_name)):
             await _audit(user, request_id, dataset, format_name, "denied", "credits", count)
             raise InsufficientCredits("Not enough credits")
         job = ExportJob(
@@ -89,6 +90,7 @@ async def create_job(
             count=count,
             columns=counted["columns"],
             expires_at=datetime.now(timezone.utc) + _TTL,
+            filters=clean,
         )
         await _audit(user, request_id, dataset, format_name, "success", "queued", count)
         _prune_expired()
@@ -116,11 +118,12 @@ async def _build(
             raise ExportBackendError("Rows changed after the count")
         content, media_type, filename = _render(job, rows)
         level = "Standard" if job.format == "table" else "Complex"
-        debit = await charge(
-            user, "create_export_job", level,
-            request_id=job.id, amount_override=settings.price_for(job.format),
-        )
-        charge_id = debit["id"]
+        if user.role is not Role.PRODUCT_OWNER:
+            debit = await charge(
+                user, "create_export_job", level,
+                request_id=job.id, amount_override=settings.price_for(job.format),
+            )
+            charge_id = debit["id"]
         await _audit(user, job.id, job.dataset, job.format, "success", "complete", job.count)
         job.content = content
         job.media_type = media_type
@@ -174,6 +177,22 @@ def _render(job: ExportJob, rows: list[dict]) -> tuple[bytes, str, str]:
         workbook.save(output)
         return output.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"{job.dataset}.xlsx"
 
+    if job.format == "docx":
+        from docx import Document
+
+        document = Document()
+        document.add_heading("HCM AI Assistant report", level=1)
+        table = document.add_table(rows=1, cols=len(columns))
+        for index, column in enumerate(columns):
+            table.rows[0].cells[index].text = column
+        for row in rows:
+            cells = table.add_row().cells
+            for index, column in enumerate(columns):
+                cells[index].text = str(row[column])
+        output = BytesIO()
+        document.save(output)
+        return output.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", f"{job.dataset}.docx"
+
     from reportlab.lib import colors
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
@@ -200,7 +219,7 @@ def get_job(user: Identity, job_id: UUID) -> ExportJob:
         or job.role != user.role.value):
         raise ExportNotFound("Export job was not found")
     try:
-        validate_query(user, job.dataset, {})
+        validate_query(user, job.dataset, job.filters)
     except (ExportDenied, ExportInputError) as error:
         raise ExportNotFound("Export job was not found") from error
     if datetime.now(timezone.utc) >= job.expires_at:

@@ -22,6 +22,7 @@ import { useAuth } from "../../lib/auth";
 import type {
   ChatAnswer,
   ChatExport,
+  ChatExportOffer,
   ChatQuestion,
   ChatSource,
 } from "../../lib/types";
@@ -44,6 +45,8 @@ function Composer({
   stop,
   loading,
   inputRef,
+  copiedDraft,
+  copyDraft,
 }: {
   value: string;
   setValue: (value: string) => void;
@@ -51,6 +54,8 @@ function Composer({
   stop: () => void;
   loading: boolean;
   inputRef: React.RefObject<HTMLTextAreaElement>;
+  copiedDraft: boolean;
+  copyDraft: () => void;
 }) {
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (
@@ -84,6 +89,17 @@ function Composer({
           onKeyDown={onKeyDown}
         />
         <div className="composer-actions">
+          {value.trim() && (
+            <button
+              type="button"
+              className="composer-copy-button"
+              aria-label="Copy draft"
+              onClick={copyDraft}
+            >
+              {copiedDraft ? <Check size={16} /> : <Copy size={16} />}
+              {copiedDraft ? "Copied" : "Copy"}
+            </button>
+          )}
           {loading ? (
             <button
               type="button"
@@ -142,6 +158,8 @@ export function ChatPage() {
   const [value, setValue] = useState("");
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [offerBusy, setOfferBusy] = useState<string | null>(null);
+  const [offerError, setOfferError] = useState<{ id: string; message: string } | null>(null);
   const [showLatest, setShowLatest] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -158,20 +176,21 @@ export function ChatPage() {
             message.export?.job_id !== status.job_id
           )
             return message;
-          const label =
-            message.export.format === "table"
-              ? "table"
-              : `${message.export.format.toUpperCase()} file`;
+          const label = { pdf: "PDF report", docx: "Word document", excel: "Excel spreadsheet",
+            csv: "CSV file", table: "table" }[message.export.format];
+          const ready = { pdf: "🎉 Your PDF report is ready!", docx: "😊 Your Word document is ready!",
+            excel: "🎊 Your Excel spreadsheet is ready!" } as const;
           return {
             ...message,
             content:
               status.status === "complete"
-                ? `Found ${status.count} rows. Your ${label} is ready.`
+                ? ready[message.export.format as keyof typeof ready] || `Found ${status.count} rows. Your ${label} is ready.`
                 : status.message || "The export failed. Please try again.",
             export: { ...message.export, ...status },
           };
         }),
       );
+      if (status.status === "complete") window.dispatchEvent(new Event(CREDIT_BALANCE_CHANGED));
     },
     [],
   );
@@ -230,6 +249,7 @@ export function ChatPage() {
             content: reply.answer,
             sources: reply.sources,
             export: reply.export,
+            offer: reply.offer,
           },
         ]);
     } catch (error) {
@@ -267,6 +287,8 @@ export function ChatPage() {
     setMessages([]);
     sessionStorage.removeItem(storageKey);
     setValue("");
+    setOfferBusy(null);
+    setOfferError(null);
     nearBottomRef.current = true;
     inputRef.current?.focus();
   }
@@ -290,6 +312,33 @@ export function ChatPage() {
       window.setTimeout(() => setCopied(null), 2000);
     } catch {
       setCopied(null);
+    }
+  }
+
+  async function chooseExport(messageId: string, offer: ChatExportOffer, format: "pdf" | "docx" | "excel") {
+    if (offerBusy) return;
+    setOfferBusy(messageId);
+    setOfferError(null);
+    try {
+      const started = await apiRequest<{ job_id?: string; status: string; count: number }>("/exports/jobs", {
+        method: "POST",
+        body: { dataset: offer.dataset, filters: offer.filters, format },
+      });
+      if (!started.job_id || !["queued", "complete"].includes(started.status)) {
+        setOfferError({ id: messageId, message: started.status === "empty" ? "No matching records are available now." : "This file could not be prepared. Please try again." });
+        return;
+      }
+      const name = { pdf: "PDF report", docx: "Word document", excel: "Excel spreadsheet" }[format];
+      setMessages((current) => current.map((message) => message.id === messageId ? {
+        ...message,
+        content: `Preparing your ${name}…`,
+        offer: undefined,
+        export: { job_id: started.job_id!, status: started.status as "queued" | "complete", count: started.count, format },
+      } : message));
+    } catch (failure) {
+      setOfferError({ id: messageId, message: failure instanceof ApiError ? failure.message : "The file could not be prepared. Please try again." });
+    } finally {
+      setOfferBusy(null);
     }
   }
 
@@ -322,7 +371,19 @@ export function ChatPage() {
                   className={`chat-message ${message.role}`}
                 >
                   {message.role === "user" ? (
-                    <div className="user-bubble">{message.content}</div>
+                    <div className="user-message-content">
+                      <div className="user-bubble">{message.content}</div>
+                      <div className="message-tools user-message-tools">
+                        <button
+                          type="button"
+                          aria-label="Copy message"
+                          onClick={() => copy(message.id, message.content)}
+                        >
+                          {copied === message.id ? <Check size={15} /> : <Copy size={15} />}
+                          {copied === message.id ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
                   ) : (
                     <>
                       <div className="assistant-avatar">
@@ -370,6 +431,16 @@ export function ChatPage() {
                               </ReactMarkdown>
                             </div>
                             <SourceChips sources={message.sources} />
+                            {message.offer && (
+                              <div className="export-options" aria-label="File format options">
+                                {([ ["pdf", "PDF"], ["docx", "Word document"], ["excel", "Excel spreadsheet"] ] as const).map(([format, label]) => (
+                                  <Button key={format} variant="secondary" className="!min-h-9 !text-sm" disabled={offerBusy !== null} onClick={() => void chooseExport(message.id, message.offer!, format)}>
+                                    {offerBusy === message.id ? "Preparing…" : label}
+                                  </Button>
+                                ))}
+                                {offerError?.id === message.id && <p role="alert" className="w-full text-sm text-danger">{offerError.message}</p>}
+                              </div>
+                            )}
                             {message.export && (
                               <ExportAttachment
                                 messageId={message.id}
@@ -430,6 +501,8 @@ export function ChatPage() {
             stop={() => abortRef.current?.abort()}
             loading={loading}
             inputRef={inputRef}
+            copiedDraft={copied === "draft"}
+            copyDraft={() => void copy("draft", value)}
           />
         </>
       ) : (
@@ -445,6 +518,8 @@ export function ChatPage() {
             stop={() => abortRef.current?.abort()}
             loading={loading}
             inputRef={inputRef}
+            copiedDraft={copied === "draft"}
+            copyDraft={() => void copy("draft", value)}
           />
           <div className="chat-examples">
             {examples.map((example) => (

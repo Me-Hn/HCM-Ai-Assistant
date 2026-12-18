@@ -1,6 +1,9 @@
 """Focused checks for grounded chat responses."""
 
 import asyncio
+import json
+from pathlib import Path
+import shutil
 from uuid import uuid4
 
 import pytest
@@ -14,13 +17,243 @@ from app.agent.classification import classify_question
 import app.audit.middleware as audit_middleware
 from app.auth import Identity, Role, get_current_user
 from app.main import app
-from app.tools.runner import ToolCreditError
+from app.connectors.mock import MockCreditConnector
+from app.tools.runner import ToolCreditError, ToolPermissionError
 from app.policies.query import search_terms
 from app.policies.query import is_pdf_policy_count_question, is_policy_catalog_question
 from app.tools import search_policies as search_tool
 
 
 USER = Identity(user_id="employee-a1", company_id="company-a", role=Role.EMPLOYEE)
+
+
+@pytest.fixture(autouse=True)
+def active_chat_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep chat unit tests independent of mutable local development accounts."""
+    monkeypatch.setattr(chat, "get_credit_connector", lambda: type("ActiveIdentityStore", (), {
+        "get_company": lambda self, company_id: {"id": company_id, "active": True},
+        "get_employee_balance": lambda self, user_id: {"user_id": user_id, "active": True},
+    })())
+
+
+def test_deactivated_ai_access_blocks_chat_before_any_query(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = Path(__file__).resolve().parents[1] / "mock_data"
+    for filename in ("companies.json", "employee_credits.json"):
+        shutil.copy(source / filename, tmp_path / filename)
+    employee_path = tmp_path / "employee_credits.json"
+    employees = json.loads(employee_path.read_text())
+    for employee in employees:
+        if employee["user_id"] == "employee-a1":
+            employee["active"] = True
+            employee.pop("deactivated_at", None)
+            employee.pop("reclaimed_credits", None)
+    employee_path.write_text(json.dumps(employees))
+    store = MockCreditConnector(tmp_path)
+    monkeypatch.setattr(chat, "get_credit_connector", lambda: store)
+
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("Deactivated AI access must stop before running tools")
+
+    monkeypatch.setattr(chat, "run_tool", unexpected)
+    store.deactivate_employee("company-a", "employee-a1")
+    with pytest.raises(HTTPException) as employee_error:
+        asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question="What is the attendance policy?"), USER))
+    assert employee_error.value.status_code == 403
+    store.deactivate_company("company-a", "product-owner")
+    manager = Identity(user_id="manager-a", company_id="company-a", role=Role.CREDIT_MANAGER)
+    with pytest.raises(HTTPException) as company_error:
+        asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question="List employees"), manager))
+    assert company_error.value.status_code == 403
+
+
+def test_company_directory_question_lists_registered_companies_without_credit_charge(monkeypatch: pytest.MonkeyPatch) -> None:
+    owner = Identity(user_id="product-owner", company_id="platform", role=Role.PRODUCT_OWNER)
+    monkeypatch.setattr(chat, "get_companies", lambda _user: [
+        {"id": "company-b", "name": "Company B", "credit_pool": 40},
+        {"id": "company-a", "name": "Company A", "credit_pool": 20},
+    ])
+
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("Company listing must not run policy search or a billable tool")
+
+    monkeypatch.setattr(chat, "run_tool", unexpected)
+    question = "How many companies working with them. make a list"
+    result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), owner))
+    assert "2 companies are registered" in result["answer"]
+    assert result["answer"].index("Company A") < result["answer"].index("Company B")
+    assert result["offer"] == {"dataset": "company_directory", "filters": {}, "count": 2}
+    denied = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), USER))
+    assert denied["answer"] == "You don't have access to this data."
+
+
+def test_employee_list_request_uses_scoped_count_and_offers_formats(monkeypatch: pytest.MonkeyPatch) -> None:
+    owner = Identity(user_id="product-owner", company_id="platform", role=Role.PRODUCT_OWNER)
+    calls = []
+
+    async def counted(user, name, inputs, **_kwargs):
+        calls.append((user, name, inputs))
+        assert name == "count_export_rows"
+        return {"count": 3, "columns": ["employee_id", "employee_name", "company_name"]}
+
+    monkeypatch.setattr(chat, "run_tool", counted)
+    result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(
+        question="How many employees are working in Company A? Give me a list",
+    ), owner))
+    assert result["offer"] == {"dataset": "company_employees", "filters": {"company_name": "company a"}, "count": 3}
+    assert len(calls) == 1
+    assert calls[0][0] == owner
+    assert "policy" not in result["answer"].lower()
+
+    async def denied(*_args, **_kwargs):
+        raise ToolPermissionError("No access")
+
+    monkeypatch.setattr(chat, "run_tool", denied)
+    employee_result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(
+        question="How many employees are working in Company A? Give me a list",
+    ), USER))
+    assert employee_result["answer"] == "You don't have access to this data."
+
+
+def test_access_status_question_lists_scoped_rows_and_offers_file_formats(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = Identity(user_id="manager-a", company_id="company-a", role=Role.CREDIT_MANAGER)
+    owner = Identity(user_id="product-owner", company_id="platform", role=Role.PRODUCT_OWNER)
+    monkeypatch.setattr(chat, "get_company_pools", lambda _user: [{"id": "company-a", "name": "Company A", "credit_pool": 10}])
+
+    async def count_tool(user, name, inputs, **_kwargs):
+        assert name == "count_export_rows"
+        assert inputs["dataset"] in {"employee_access", "company_access"}
+        if user.role is Role.EMPLOYEE:
+            raise ToolPermissionError("Access denied")
+        return {"count": 1, "columns": []}
+
+    async def rows(user, dataset, filters):
+        if dataset == "employee_access":
+            assert filters["access_status"] == "inactive"
+            return [{"employee_id": "employee-a1", "employee_name": "Alice", "company_name": "Company A", "access_status": "inactive", "credits": 0}]
+        return [{"company_id": "company-b", "company_name": "Company B", "access_status": "inactive", "credits": 0}]
+
+    monkeypatch.setattr(chat, "run_tool", count_tool)
+    monkeypatch.setattr(chat, "fetch_rows", rows)
+    question = "Which employee have not access now for AI Assistant, give a file."
+    result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), manager))
+    assert "Alice (Company A)" in result["answer"]
+    assert result["offer"] == {"dataset": "employee_access", "filters": {"access_status": "inactive"}, "count": 1}
+    denied = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question="List inactive employees in Company B"), manager))
+    assert denied["answer"] == "You can only request employee information for your own company."
+    owner_result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question="Which companies are deactivated?"), owner))
+    assert "Company B" in owner_result["answer"]
+    assert owner_result["offer"]["dataset"] == "company_access"
+    assert asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), USER))["answer"] == "You don't have access to this data."
+
+
+def test_employee_balance_question_uses_record_data_not_policy_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = Identity(user_id="manager-a", company_id="company-a", role=Role.CREDIT_MANAGER)
+    monkeypatch.setattr(chat, "get_company_pools", lambda _user: [{"id": "company-a", "name": "Company A", "credit_pool": 10}])
+
+    async def tool(_user, name, inputs, **_kwargs):
+        assert name == "count_export_rows"
+        assert inputs == {"dataset": "employee_access", "filters": {"access_status": "inactive"}}
+        return {"count": 1, "columns": ["employee_id", "employee_name", "company_name", "access_status", "credits"]}
+
+    async def rows(_user, dataset, filters):
+        assert dataset == "employee_access" and filters == {"access_status": "inactive"}
+        return [{"employee_id": "employee-a1", "employee_name": "Alice", "company_name": "Company A", "access_status": "inactive", "credits": 0}]
+
+    monkeypatch.setattr(chat, "run_tool", tool)
+    monkeypatch.setattr(chat, "fetch_rows", rows)
+    for question in ["Credits of this employee that now inactiavte", "How many credits does an inactive employee have?"]:
+        answer = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), manager))
+        assert "Alice" in answer["answer"]
+        assert "0 credits" in answer["answer"]
+        assert "HR policies" not in answer["answer"]
+
+
+def test_unrecognized_record_wording_asks_for_detail_instead_of_searching_policies(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("A record question must not search HR policies")
+
+    monkeypatch.setattr(chat, "run_tool", unexpected)
+    result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question="How much balance does Alice have?"), USER))
+    assert result["status"] == "needs_clarification"
+    assert "name the employee" in result["answer"]
+
+
+def test_employee_own_credit_balance_uses_verified_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Account:
+        def get_company(self, _company_id):
+            return {"id": "company-a", "active": True}
+
+        def get_employee_balance(self, _user_id):
+            return {"user_id": "employee-a1", "active": True, "balance": 12}
+
+    monkeypatch.setattr(chat, "get_credit_connector", lambda: Account())
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("Own credit balance must not search policies")
+    monkeypatch.setattr(chat, "run_tool", unexpected)
+    result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question="How many credits do I have?"), USER))
+    assert result["answer"] == "You have 12 credits available."
+
+
+def test_admin_company_pdf_request_uses_own_company_and_correct_filter(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager_b = Identity(user_id="manager-b", company_id="company-b", role=Role.CREDIT_MANAGER)
+    manager_a = Identity(user_id="manager-a", company_id="company-a", role=Role.CREDIT_MANAGER)
+    question = "How many employees in company B create a pdf file"
+    monkeypatch.setattr(chat, "get_company_pools", lambda user: [
+        {"id": user.company_id, "name": "Company B" if user.company_id == "company-b" else "Company A", "credit_pool": 50}
+    ])
+    calls = []
+
+    async def export_tool(user, name, inputs, **_kwargs):
+        calls.append((user, name, inputs))
+        if name == "count_export_rows":
+            return {"count": 2, "columns": ["employee_id", "employee_name", "company_name"]}
+        if name == "create_export_job":
+            return {"job_id": "job-1", "status": "queued", "count": 2}
+        if name == "get_export_status":
+            return {"job_id": "job-1", "status": "complete", "count": 2}
+        raise AssertionError("Policy search must not run")
+
+    monkeypatch.setattr(chat, "run_tool", export_tool)
+    result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), manager_b))
+    assert result["export"]["format"] == "pdf"
+    assert calls[0][2] == {"dataset": "company_employees", "filters": {"company_name": "company b"}}
+    assert calls[1][2]["format"] == "pdf"
+    denied = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), manager_a))
+    assert denied["answer"] == "You can only request employee information for your own company."
+    assert len(calls) == 3
+
+
+def test_make_a_file_offers_formats_for_admin_and_asks_owner_for_company(monkeypatch: pytest.MonkeyPatch) -> None:
+    question = "how many employees now working in my company , make a file."
+    manager = Identity(user_id="manager-a", company_id="company-a", role=Role.CREDIT_MANAGER)
+    owner = Identity(user_id="product-owner", company_id="platform", role=Role.PRODUCT_OWNER)
+    monkeypatch.setattr(chat, "get_company_pools", lambda _user: [
+        {"id": "company-a", "name": "Company A", "credit_pool": 100}
+    ])
+    calls = []
+
+    async def counted(user, name, inputs, **_kwargs):
+        calls.append((user, name, inputs))
+        assert name == "count_export_rows"
+        return {"count": 7, "columns": ["employee_id", "employee_name", "company_name"]}
+
+    monkeypatch.setattr(chat, "run_tool", counted)
+    manager_result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), manager))
+    assert manager_result["offer"] == {"dataset": "company_employees", "filters": {}, "count": 7}
+    assert "PDF" in manager_result["answer"]
+    assert "7 employees" in manager_result["answer"]
+    owner_result = asyncio.run(chat.ask_policy_question(chat.ChatQuestion(question=question), owner))
+    assert owner_result["answer"] == "Which company should I use for the employee list?"
+    assert len(calls) == 1
+
+    follow_up = chat.ChatQuestion(question="Company B", history=[
+        chat.ChatMessage(role="user", content=question),
+        chat.ChatMessage(role="assistant", content=owner_result["answer"]),
+    ])
+    selected = asyncio.run(chat.ask_policy_question(follow_up, owner))
+    assert selected["offer"] == {"dataset": "company_employees", "filters": {"company_name": "company b"}, "count": 7}
 
 
 @pytest.mark.parametrize("question", [

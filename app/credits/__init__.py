@@ -19,6 +19,8 @@ from app.credits.rules import (
     get_prices,
     give_company_credits,
     refund,
+    return_employee_credits,
+    return_company_credits,
 )
 
 __all__ = [
@@ -40,4 +42,6 @@ __all__ = [
     "get_prices",
     "give_company_credits",
     "refund",
+    "return_employee_credits",
+    "return_company_credits",
 ]

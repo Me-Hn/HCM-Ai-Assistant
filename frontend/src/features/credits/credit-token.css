@@ -1,0 +1,174 @@
+.credit-token-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border: 1px solid #dce5f0;
+  border-radius: 24px;
+  background: #ffffff;
+  box-shadow: 0 10px 26px #0b1f3a12;
+  isolation: isolate;
+}
+.credit-token-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  transition: transform 180ms ease;
+}
+.credit-token-button:hover,
+.credit-token-button:focus-visible {
+  transform: scale(1.035);
+}
+.credit-token-rim {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: conic-gradient(from 28deg, #5d7ba1, #0b1f3a 22%, #a1bdd8 36%, #102b4b 64%, #d2e2f2 78%, #234a77);
+  box-shadow: inset 0 0 0 1px #ffffffb3, 0 5px 10px #0b1f3a3b;
+}
+.credit-token-rim::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1px dashed #ffffff8a;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.credit-token-faceplate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 61px;
+  height: 61px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: radial-gradient(circle at 28% 18%, #ffffff 2%, #eef5fc 43%, #c8d9e9 100%);
+  box-shadow: inset 0 2px 5px #ffffff, inset 0 -3px 7px #0b1f3a22;
+}
+.credit-token-number {
+  max-width: 55px;
+  overflow: hidden;
+  color: #0b1f3a;
+  font-size: clamp(14px, 2vw, 18px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.credit-token-robot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  animation: credit-robot-wave 2.7s ease-in-out infinite;
+}
+.credit-token-eyes {
+  display: flex;
+  gap: 10px;
+}
+.credit-token-eyes i {
+  width: 4px;
+  height: 5px;
+  border-radius: 50%;
+  background: #0b1f3a;
+}
+.credit-token-smile {
+  width: 13px;
+  height: 6px;
+  border-bottom: 2px solid #0b1f3a;
+  border-radius: 0 0 12px 12px;
+}
+.credit-token-warning {
+  color: #0b1f3a;
+}
+.credit-token-sufficient .credit-token-rim {
+  box-shadow: inset 0 0 0 1px #ffffffb3, 0 5px 10px #0b1f3a3b, 0 0 0 5px #26a26922;
+  animation: credit-green-halo 2.7s ease-in-out infinite;
+}
+.credit-token-sufficient .credit-token-faceplate {
+  background: radial-gradient(circle at 28% 18%, #ffffff 2%, #e4fff1 47%, #a6e8c4 100%);
+}
+.credit-token-boundary .credit-token-rim {
+  box-shadow: inset 0 0 0 1px #ffffffb3, 0 5px 10px #0b1f3a3b, 0 0 0 5px #e89b2733;
+}
+.credit-token-boundary .credit-token-faceplate {
+  background: radial-gradient(circle at 28% 18%, #ffffff 2%, #fff4df 47%, #f3c475 100%);
+}
+.credit-token-low .credit-token-rim {
+  box-shadow: inset 0 0 0 1px #ffffffb3, 0 5px 10px #0b1f3a3b, 0 0 0 5px #cf333333;
+  animation: credit-low-alert 4s ease-in-out infinite;
+}
+.credit-token-low .credit-token-faceplate {
+  background: radial-gradient(circle at 28% 18%, #ffffff 2%, #ffece8 47%, #f2a69c 100%);
+}
+.credit-token-popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 9px);
+  right: 0;
+  width: min(290px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid #dce5f0;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 14px 36px #0b1f3a25;
+  color: #0b1f3a;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+.credit-token-popover::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: 42px;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  border-top: 1px solid #dce5f0;
+  border-left: 1px solid #dce5f0;
+  background: #ffffff;
+}
+.credit-token-vibrating {
+  animation: credit-card-click 440ms ease-in-out;
+}
+@keyframes credit-robot-wave {
+  50% { transform: translateY(-2px) rotate(4deg); }
+}
+@keyframes credit-green-halo {
+  50% { box-shadow: inset 0 0 0 1px #ffffffb3, 0 5px 10px #0b1f3a3b, 0 0 0 9px #26a2690d; }
+}
+@keyframes credit-low-alert {
+  0%, 90%, 100% { transform: translateX(0); }
+  92%, 96% { transform: translateX(-2px); }
+  94%, 98% { transform: translateX(2px); }
+}
+@keyframes credit-card-click {
+  0%, 100% { transform: translateX(0); }
+  25%, 75% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+}
+@media (max-width: 767px) {
+  .credit-token-card { width: 88px; height: 88px; border-radius: 21px; }
+  .credit-token-button { border-radius: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .credit-token-button { transition: none; }
+  .credit-token-sufficient .credit-token-rim,
+  .credit-token-low .credit-token-rim,
+  .credit-token-robot,
+  .credit-token-vibrating { animation: none; }
+}

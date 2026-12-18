@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from app.auth import Action, Identity, require
+from app.auth import Action, Identity, Role, require
 from app.usage.insights import (
     call_rows, credit_snapshot, credit_totals, daily, dates,
     low_credit_level, notify_once, spikes, thresholds, tokens, used_for_calls,
@@ -15,6 +15,129 @@ from app.usage.insights import (
 router = APIRouter(prefix="/usage", tags=["usage insights"])
 Admin = Annotated[Identity, Depends(require(Action.VIEW_PROVIDER_USAGE))]
 Manager = Annotated[Identity, Depends(require(Action.VIEW_COMPANY_USAGE))]
+Viewer = Annotated[Identity, Depends(require(Action.VIEW_OWN_DATA))]
+
+
+@router.get("/overview")
+async def credit_overview(user: Viewer, response: Response,
+                          company_id: str | None = None) -> dict:
+    """Current balances and lifetime net usage, scoped to the verified role."""
+    response.headers["Cache-Control"] = "no-store"
+    companies, employees, entries = credit_snapshot()
+    warning, critical = await thresholds()
+    end = date.today()
+
+    def person_row(person: dict, cid: str) -> dict:
+        total = credit_totals(entries, date.min, end, cid, person["id"])
+        left = person["credit_balance"]
+        return {"id": person["id"], "name": person["name"],
+                "credits_left": left, "credits_given": total["given"],
+                "credits_used": total["used"],
+                "level": low_credit_level(left, total["lifetime_given"], warning, critical)}
+
+    if user.role is Role.EMPLOYEE:
+        person = next((item for item in employees.get(user.company_id, [])
+                       if item["id"] == user.user_id), None)
+        if person is None:
+            raise HTTPException(status_code=404, detail="Employee not found")
+        return {"role": "employee", "employee": person_row(person, user.company_id)}
+
+    if user.role is Role.CREDIT_MANAGER:
+        company = next((item for item in companies if item["id"] == user.company_id), None)
+        if company is None:
+            raise HTTPException(status_code=404, detail="Company not found")
+        total = credit_totals(entries, date.min, end, user.company_id)
+        left = company["credit_pool"] + sum(item["credit_balance"] for item in employees[user.company_id])
+        return {"role": "credit_manager", "company": {
+            "id": company["id"], "name": company["name"], "pool": company["credit_pool"],
+            "credits_left": left, "credits_given": total["given"],
+            "credits_used": total["used"],
+            "level": low_credit_level(left, total["lifetime_given"], warning, critical)},
+            "employees": [person_row(item, user.company_id) for item in employees[user.company_id]]}
+
+    if user.role is not Role.PRODUCT_OWNER:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if company_id and not any(item["id"] == company_id for item in companies):
+        raise HTTPException(status_code=404, detail="Company not found")
+    rows = []
+    for company in companies:
+        cid = company["id"]
+        total = credit_totals(entries, date.min, end, cid)
+        left = company["credit_pool"] + sum(item["credit_balance"] for item in employees[cid])
+        rows.append({"id": cid, "name": company["name"], "pool": company["credit_pool"],
+                     "credits_left": left, "credits_given": total["given"],
+                     "credits_used": total["used"], "employee_count": len(employees[cid]),
+                     "level": low_credit_level(left, total["lifetime_given"], warning, critical)})
+    return {"role": "product_owner", "companies": rows,
+            "employees": [person_row(item, company_id) for item in employees[company_id]]
+            if company_id else []}
+
+
+@router.get("/credit-summary")
+async def credit_summary(user: Viewer, response: Response, company_id: str | None = None) -> dict:
+    """Return role-scoped balance and ledger aggregates for My Credits."""
+    response.headers["Cache-Control"] = "no-store"
+    companies, employees, entries = credit_snapshot()
+    if user.role is Role.EMPLOYEE:
+        if company_id and company_id != user.company_id:
+            raise HTTPException(status_code=403, detail="Access denied")
+        person = next((item for item in employees.get(user.company_id, [])
+                       if item["id"] == user.user_id), None)
+        if person is None:
+            raise HTTPException(status_code=404, detail="Employee not found")
+        available = person["credit_balance"]
+        employee_available = 0
+        held = available
+        scoped = [entry for entry in entries if entry["company_id"] == user.company_id
+                  and entry["user_id"] == user.user_id]
+    elif user.role is Role.CREDIT_MANAGER:
+        if company_id and company_id != user.company_id:
+            raise HTTPException(status_code=403, detail="Access denied")
+        company = next((item for item in companies if item["id"] == user.company_id), None)
+        if company is None:
+            raise HTTPException(status_code=404, detail="Company not found")
+        available = company["credit_pool"]
+        employee_available = sum(person["credit_balance"] for person in employees[user.company_id])
+        held = available + employee_available
+        scoped = [entry for entry in entries if entry["company_id"] == user.company_id]
+    elif user.role is Role.PRODUCT_OWNER:
+        selected = next((item for item in companies if item["id"] == company_id), None) if company_id else None
+        if company_id and selected is None:
+            raise HTTPException(status_code=404, detail="Company not found")
+        scoped_companies = [selected] if selected else companies
+        company_ids = {item["id"] for item in scoped_companies}
+        available = sum(item["credit_pool"] for item in scoped_companies)
+        employee_available = sum(person["credit_balance"] for cid in company_ids
+                                 for person in employees[cid])
+        held = available + employee_available
+        scoped = [entry for entry in entries if entry["company_id"] in company_ids]
+    else:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    refunded = {entry.get("charge_id") for entry in scoped if entry["type"] == "refunded"}
+    charges = [entry for entry in scoped if entry["type"] == "charged"
+               and entry["id"] not in refunded]
+    consumed = sum(entry["amount"] for entry in charges)
+    assigned = held + consumed
+    allocation_type = "assigned" if user.role is Role.EMPLOYEE else "given"
+    return_type = "returned_to_company" if user.role is Role.EMPLOYEE else "returned_to_owner"
+    return_types = {return_type, "reclaimed"} if user.role is Role.EMPLOYEE else {return_type}
+    recorded_allocations = sum(entry["amount"] for entry in scoped if entry["type"] == allocation_type) - sum(
+        entry["amount"] for entry in scoped if entry["type"] in return_types)
+    today = date.today()
+    daily_dates = [(today - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
+    month_keys = []
+    for offset in range(5, -1, -1):
+        year, month_index = divmod(today.year * 12 + today.month - 1 - offset, 12)
+        month_keys.append(f"{year:04d}-{month_index + 1:02d}")
+    daily = [{"date": day, "credits_used": sum(entry["amount"] for entry in charges
+              if entry["time"].startswith(day))} for day in daily_dates]
+    monthly = [{"month": month, "credits_used": sum(entry["amount"] for entry in charges
+                if entry["time"].startswith(month))} for month in month_keys]
+    return {"role": user.role.value, "assigned": assigned, "available": available,
+            "employee_available": employee_available, "recorded_allocations": recorded_allocations,
+            "scope_company_id": company_id if user.role is Role.PRODUCT_OWNER else user.company_id,
+            "consumed": consumed, "daily": daily, "monthly": monthly}
 
 
 def _range(date_from: date | None, date_to: date | None) -> tuple[date, date]:

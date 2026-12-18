@@ -11,6 +11,7 @@ const companies = [
 const employees = [
   { id: "employee-a1", name: "Employee A One", company_id: "company-a" },
   { id: "employee-b1", name: "Employee B One", company_id: "company-b" },
+  { id: "employee-b2", name: "Employee B Two", company_id: "company-b", active: false, credit_balance: 0 },
 ];
 
 function response(body: unknown, status = 200): Response {
@@ -55,6 +56,8 @@ describe("development identity flow", () => {
               company_id: "company-b",
               user_id: "employee-b1",
             });
+          if (token === "Bearer employee:employee-b2")
+            return response({ role: "employee", company_id: "company-b", user_id: "employee-b2" });
           if (token === "Bearer employee")
             return response({
               role: "employee",
@@ -77,11 +80,20 @@ describe("development identity flow", () => {
         }
         if (url.endsWith("/credits/me"))
           return response({
-            user_id: "employee-b1",
+            user_id: token === "Bearer employee:employee-b2" ? "employee-b2" : "employee-b1",
             company_id: "company-b",
-            balance: 10,
+            balance: token === "Bearer employee:employee-b2" ? 0 : 10,
           });
+        if (url.endsWith("/credits/pool"))
+          return response([
+            { id: "company-a", credit_pool: 10 },
+            { id: "company-b", credit_pool: 20 },
+          ]);
         if (url.endsWith("/credits/ledger")) return response([]);
+        if (url.endsWith("/usage/credit-summary"))
+          return response({ role: token === "Bearer product-owner" ? "product_owner" : "employee", assigned: 30, available: 30,
+            employee_available: 0, recorded_allocations: 30, scope_company_id: token === "Bearer product-owner" ? null : "company-a",
+            consumed: 0, daily: [], monthly: [] });
         if (url.endsWith("/policies"))
           return response([
             {
@@ -94,7 +106,9 @@ describe("development identity flow", () => {
             },
           ]);
         if (url.endsWith("/chat/ask"))
-          return response({ answer: "Company B answer", sources: [] });
+          return token === "Bearer employee:employee-b2"
+            ? response({ detail: "Your AI Assistant access has been deactivated. Your remaining credits were returned to the company. Please contact your company admin." }, 403)
+            : response({ answer: "Company B answer", sources: [] });
         return response({ detail: "missing fixture" }, 404);
       }),
     );
@@ -154,9 +168,28 @@ describe("development identity flow", () => {
     }
   });
 
+  it("keeps a deactivated employee selectable with zero credits and a clear chat message", async () => {
+    showApp();
+    fireEvent.click(screen.getByRole("button", { name: /^Employee / }));
+    expect(await screen.findByText("Step 2 of 3")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Company"), { target: { value: "company-b" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const employee = screen.getByRole("option", { name: "Employee B Two (AI deactivated, 0 credits)" });
+    expect(employee).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Registered employee"), { target: { value: "employee-b2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Policy assistant")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "My Credits" }));
+    expect(await screen.findByRole("status", { name: "Available credits: 0" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Chat" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask a question" }), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your AI Assistant access has been deactivated");
+  });
+
   it("skips employee for a credit manager and clears all selections on Switch role", async () => {
     showApp();
-    fireEvent.click(screen.getByRole("button", { name: /^Credit Manager / }));
+    fireEvent.click(screen.getByRole("button", { name: /^Admin Company / }));
     expect(await screen.findByText("Step 2 of 2")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Company"), {
       target: { value: "company-b" },
@@ -181,7 +214,9 @@ describe("development identity flow", () => {
     showApp();
     fireEvent.click(screen.getByRole("button", { name: /^Product Owner / }));
     expect(await screen.findByText("Policy assistant")).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status", { name: /Company pools:/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Manage Credits" }));
+    expect(await screen.findByText("Company pools available")).toBeInTheDocument();
     expect(requestToken(0)).toBe("Bearer product-owner");
     expect(screen.getByText("Company: platform")).toBeInTheDocument();
   });

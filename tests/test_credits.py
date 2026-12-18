@@ -1,6 +1,7 @@
 """Tests for credit data access and business rules."""
 
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
@@ -37,6 +38,15 @@ def credit_store(
 ) -> tuple[MockCreditConnector, list[dict[str, Any]]]:
     for filename in ("companies.json", "employee_credits.json", "price_list.json"):
         shutil.copy(PROJECT_ROOT / "mock_data" / filename, tmp_path / filename)
+    employee_path = tmp_path / "employee_credits.json"
+    employees = json.loads(employee_path.read_text())
+    for employee in employees:
+        if employee["user_id"] in {"employee-a1", "employee-a2"}:
+            employee["active"] = True
+            employee.pop("deactivated_at", None)
+            employee.pop("reclaimed_credits", None)
+            employee["balance"] = 65 if employee["user_id"] == "employee-a1" else 0
+    employee_path.write_text(json.dumps(employees))
     (tmp_path / "credit_ledger.jsonl").touch()
 
     connector = MockCreditConnector(tmp_path)
@@ -123,7 +133,7 @@ def test_cannot_assign_more_than_company_pool(
     employee_before = connector.get_employee_balance("employee-a1")
 
     with pytest.raises(InsufficientCredits):
-        run(credit_rules.assign_credits(manager, "employee-a1", 101))
+        run(credit_rules.assign_credits(manager, "employee-a1", company_before["credit_pool"] + 1))
 
     assert connector.get_company("company-a") == company_before
     assert connector.get_employee_balance("employee-a1") == employee_before
@@ -170,14 +180,15 @@ def test_credit_manager_cannot_touch_another_company(
 ) -> None:
     connector, _ = credit_store
     manager = user("manager-a", "company-a", Role.CREDIT_MANAGER)
+    other = connector.register_employee("company-b", "Cross-company colleague")
     company_b_before = connector.get_company("company-b")
-    employee_b_before = connector.get_employee_balance("employee-b1")
+    employee_b_before = connector.get_employee_balance(other["id"])
 
     with pytest.raises(PermissionDenied):
-        run(credit_rules.assign_credits(manager, "employee-b1", 1))
+        run(credit_rules.assign_credits(manager, other["id"], 1))
 
     assert connector.get_company("company-b") == company_b_before
-    assert connector.get_employee_balance("employee-b1") == employee_b_before
+    assert connector.get_employee_balance(other["id"]) == employee_b_before
     assert connector.get_ledger_entries() == []
 
 
@@ -416,6 +427,7 @@ def test_failed_ledger_write_does_not_change_balances(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     connector, _ = credit_store
+    connector.save_company_pool("company-a", max(2, connector.get_company("company-a")["credit_pool"]))
     owner = user("product-owner", "platform", Role.PRODUCT_OWNER)
     manager = user("manager-a", "company-a", Role.CREDIT_MANAGER)
     employee = user("employee-a1", "company-a", Role.EMPLOYEE)

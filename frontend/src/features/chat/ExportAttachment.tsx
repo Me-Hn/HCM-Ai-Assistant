@@ -11,6 +11,7 @@ const formatNames: Record<ChatExport["format"], string> = {
   csv: "CSV",
   excel: "Excel",
   pdf: "PDF",
+  docx: "Word document",
 };
 
 export function ExportAttachment({

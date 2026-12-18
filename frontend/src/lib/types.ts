@@ -21,13 +21,20 @@ export interface ChatAnswer {
   sources: ChatSource[];
   status?: string;
   export?: ChatExport;
+  offer?: ChatExportOffer;
+}
+
+export interface ChatExportOffer {
+  dataset: string;
+  filters: Record<string, string | number>;
+  count: number;
 }
 
 export interface ChatExport {
   job_id: string;
   status: "queued" | "complete" | "failed";
   count: number;
-  format: "table" | "csv" | "excel" | "pdf";
+  format: "table" | "csv" | "excel" | "pdf" | "docx";
   download_url?: string;
   expires_at?: string;
   message?: string;
@@ -40,12 +47,18 @@ export interface CompanyPool {
   id: string;
   name: string;
   credit_pool: number;
+  active?: boolean;
+  deactivated_at?: string;
+  returned_credits?: number;
 }
 export interface CompanyEmployee {
   id: string;
   name: string;
   role: string;
   credit_balance: number;
+  active?: boolean;
+  deactivated_at?: string;
+  reclaimed_credits?: number;
 }
 export interface CreditLedgerEntry {
   id: string;
@@ -97,4 +110,6 @@ export interface DevelopmentEmployee {
   id: string;
   name: string;
   company_id: string;
+  active?: boolean;
+  credit_balance?: number;
 }

@@ -5,9 +5,11 @@ import {
   FileText,
   Menu,
   MessageCircle,
-  BarChart3,
   Settings,
   Sparkles,
+  UserPlus,
+  UserSearch,
+  UserX,
   X,
 } from "lucide-react";
 import { Link, NavLink } from "react-router-dom";
@@ -17,11 +19,12 @@ import { useSidebar } from "./SidebarContext";
 
 const items = [
   { path: "/companies", title: "Companies", Icon: Coins },
-  { path: "/owner/usage", title: "Usage", Icon: BarChart3 },
-  { path: "/owner/credits", title: "Credit history", Icon: Coins },
+  { path: "/owner/credits", title: "Manage Credits", Icon: Coins },
   { path: "/owner/settings", title: "Model settings", Icon: Settings },
   { path: "/credits", title: "My Credits", Icon: Coins },
-  { path: "/usage", title: "Credit usage", Icon: BarChart3 },
+  { path: "/employees/search", title: "Search Employee", Icon: UserSearch },
+  { path: "/employees/register", title: "Register Employee", Icon: UserPlus },
+  { path: "/employees/deactivate", title: "Deactivate Employee", Icon: UserX },
   { path: "/policies", title: "Policies", Icon: FileText },
   { path: "/chat", title: "Chat", Icon: MessageCircle },
   { path: "/settings", title: "Admin Settings", Icon: Settings },
@@ -47,6 +50,7 @@ export function Sidebar() {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -137,7 +141,7 @@ export function Sidebar() {
                   onClick={() => setDrawerOpen(false)}
                 >
                   <Icon size={20} strokeWidth={1.75} />
-                  <span>{title}</span>
+                  <span>{path === "/credits" && role === "product_owner" ? "Credit History" : title}</span>
                 </NavLink>
               ))}
           </nav>

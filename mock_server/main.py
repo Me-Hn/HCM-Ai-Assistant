@@ -64,7 +64,8 @@ async def me(authorization: Annotated[str | None, Header()] = None) -> dict[str,
     if identity is None and token.startswith("credit-manager:"):
         company_id = token.removeprefix("credit-manager:")
         connector = MockCreditConnector()
-        if company_id and connector.get_company(company_id) is not None:
+        company = connector.get_company(company_id) if company_id else None
+        if company is not None:
             managers = connector.list_company_employees(company_id)
             manager = next((person for person in managers if person["role"] == "credit_manager"), None)
             identity = {
@@ -132,16 +133,54 @@ async def _export_rows(
         return []
 
     connector = MockCreditConnector()
+    if dataset in {"company_employees", "employee_access", "company_access"} and identity.role.value == "credit_manager":
+        own_company = connector.get_company(identity.company_id)
+        requested = clean_filters.get("company_name")
+        if own_company is None or (requested and requested.casefold() != own_company["name"].casefold()):
+            raise HTTPException(status_code=403, detail="Employee data is limited to your own company")
     if dataset == "company_credits":
         rows = [
             {"company_id": item["id"], "company_name": item["name"], "credits": item["credit_pool"]}
             for item in connector.list_companies()
+        ]
+    elif dataset == "company_directory":
+        rows = [
+            {"company_id": item["id"], "company_name": item["name"]}
+            for item in connector.list_companies()
+        ]
+    elif dataset == "company_access":
+        rows = [
+            {"company_id": item["id"], "company_name": item["name"],
+             "access_status": "active" if item.get("active", True) else "inactive",
+             "credits": item["credit_pool"]}
+            for item in connector.list_companies()
+            if identity.role.value == "product_owner" or item["id"] == identity.company_id
         ]
     elif dataset == "employee_credits":
         rows = [
             {"employee_id": item["id"], "employee_name": item["name"], "credits": item["credit_balance"]}
             for item in connector.list_company_employees(identity.company_id)
             if item["role"] == "employee"
+        ]
+    elif dataset == "company_employees":
+        rows = [
+            {"employee_id": employee["id"], "employee_name": employee["name"],
+             "company_name": company["name"]}
+            for company in connector.list_companies()
+            if identity.role.value == "product_owner" or company["id"] == identity.company_id
+            for employee in connector.list_company_employees(company["id"])
+            if employee["role"] == "employee"
+        ]
+    elif dataset == "employee_access":
+        rows = [
+            {"employee_id": employee["id"], "employee_name": employee["name"],
+             "company_name": company["name"],
+             "access_status": "active" if company.get("active", True) and employee.get("active", True) else "inactive",
+             "credits": employee["credit_balance"]}
+            for company in connector.list_companies()
+            if identity.role.value == "product_owner" or company["id"] == identity.company_id
+            for employee in connector.list_company_employees(company["id"])
+            if employee["role"] == "employee"
         ]
     else:
         data_path = Path(__file__).resolve().parents[1] / "mock_data" / "export_rows.json"
@@ -159,7 +198,7 @@ async def _export_rows(
             column = key.removesuffix("_lt")
             rows = [row for row in rows if row[column] < value]
         elif key == "name_contains":
-            name_key = "company_name" if dataset == "company_credits" else "employee_name"
+            name_key = "company_name" if dataset in {"company_credits", "company_access"} else "employee_name"
             rows = [row for row in rows if value.casefold() in row[name_key].casefold()]
         else:
             rows = [row for row in rows if row[key].casefold() == value.casefold()]

@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -15,10 +14,8 @@ import { Table } from "../../components/Table";
 import { apiRequest, ApiError } from "../../lib/api";
 import type {
   CompanyPool,
-  GiveCompanyCreditsRequest,
   RegisterCompanyRequest,
 } from "../../lib/types";
-import { positiveWholeNumber } from "../../lib/validation";
 
 export function CompaniesPage() {
   const [companies, setCompanies] = useState<CompanyPool[] | null>(null);
@@ -27,10 +24,8 @@ export function CompaniesPage() {
   const [actionError, setActionError] = useState<ApiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const pendingAllocations = useRef(
-    new Map<string, { amount: number; key: string }>(),
-  );
-
+  const [companySearch, setCompanySearch] = useState("");
+  const [section, setSection] = useState<"manage" | "search">("manage");
   const reload = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -83,61 +78,15 @@ export function CompaniesPage() {
     }
   }
 
-  async function giveCredits(
-    event: FormEvent<HTMLFormElement>,
-    companyId: string,
-  ) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const amount = positiveWholeNumber(
-      String(new FormData(form).get("amount") || ""),
-    );
-    if (!companyId.trim() || amount === null) {
-      setActionError(
-        new ApiError(422, "Please check the form values and try again."),
-      );
-      return;
-    }
-    setBusy(true);
-    setActionError(null);
-    setNotice(null);
-    const prior = pendingAllocations.current.get(companyId);
-    const key = prior?.amount === amount ? prior.key : crypto.randomUUID();
-    pendingAllocations.current.set(companyId, { amount, key });
-    try {
-      await apiRequest<unknown>(
-        `/admin/companies/${encodeURIComponent(companyId)}/credits`,
-        {
-          method: "POST",
-          body: { amount } satisfies GiveCompanyCreditsRequest,
-          idempotencyKey: key,
-        },
-      );
-      pendingAllocations.current.delete(companyId);
-      form.reset();
-      setNotice("Credits added to the company pool.");
-      await reload();
-    } catch (failure) {
-      if (
-        failure instanceof ApiError &&
-        failure.status >= 400 &&
-        failure.status < 500
-      )
-        pendingAllocations.current.delete(companyId);
-      setActionError(
-        failure instanceof ApiError
-          ? failure
-          : new ApiError(0, "Credits could not be added."),
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="mx-auto max-w-6xl">
       <p className="eyebrow">Product owner</p>
       <h1 className="page-heading">Companies</h1>
+      <nav aria-label="Companies sections" className="mb-6 grid gap-2 sm:grid-cols-2">
+        {([ ["manage", "Register company"], ["search", "Search company"] ] as const).map(([key, label]) =>
+          <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}
+            className={`min-h-16 rounded-2xl border px-4 py-3 text-left text-sm font-semibold shadow-sm transition hover:shadow-md ${key === "search" ? "border-sky-200 bg-sky-50 text-sky-900" : "border-indigo-200 bg-indigo-50 text-indigo-900"} ${section === key ? "ring-2 ring-indigo-500 ring-offset-2" : ""}`}>{label}</button>)}
+      </nav>
       {notice && (
         <div className="app-alert-success mb-5" role="status">
           {notice}
@@ -147,7 +96,20 @@ export function CompaniesPage() {
       {loadError && (
         <ErrorNotice error={loadError} retry={() => void reload()} />
       )}
-      <div className="grid gap-5 lg:grid-cols-2">
+      {section === "search" && <Card className="border-sky-200 bg-sky-50/60">
+        <h2 className="mb-4 text-lg font-semibold">Search company</h2>
+        <label className="mb-4 block text-sm">Find a company
+          <input className="app-field mt-1" type="search" placeholder="Search by name or ID" value={companySearch} onChange={(event) => setCompanySearch(event.target.value)} />
+        </label>
+        {loading && !companies ? <Spinner label="Loading companies…" /> : companies?.length ?
+          <Table headings={["Company", "ID", "Available company credits", "AI access"]}>
+            {companies.filter((company) => `${company.name} ${company.id}`.toLowerCase().includes(companySearch.trim().toLowerCase())).map((company) =>
+              <tr key={company.id}><td>{company.name}</td><td><code>{company.id}</code></td><td>{company.credit_pool}</td><td>{company.active === false ? "Inactive" : "Active"}</td></tr>)}
+          </Table> : companies ? <EmptyState>No companies are available.</EmptyState> : null}
+        {companies?.length && !companies.some((company) => `${company.name} ${company.id}`.toLowerCase().includes(companySearch.trim().toLowerCase())) ?
+          <EmptyState>No companies match your search.</EmptyState> : null}
+      </Card>}
+      {section === "manage" && <div className="max-w-2xl">
         <Card>
           <h2 className="mb-5 text-lg font-semibold">Register company</h2>
           <form className="space-y-4" onSubmit={register}>
@@ -161,52 +123,8 @@ export function CompaniesPage() {
             <Button disabled={busy}>Register</Button>
           </form>
         </Card>
-        <Card className="lg:col-span-2">
-          <h2 className="mb-5 text-lg font-semibold">Company pools</h2>
-          {loading && !companies ? (
-            <Spinner label="Loading companies…" />
-          ) : companies?.length ? (
-            <Table headings={["Company", "ID", "Pool", "Add credits"]}>
-              {companies.map((company, index) => (
-                <tr key={company.id}>
-                  <td>{company.name}</td>
-                  <td>
-                    <code>{company.id}</code>
-                  </td>
-                  <td>{company.credit_pool}</td>
-                  <td>
-                    <form
-                      className="flex min-w-48 items-end gap-2"
-                      onSubmit={(event) => void giveCredits(event, company.id)}
-                    >
-                      <div>
-                        <label
-                          className="app-label"
-                          htmlFor={`amount-${index}`}
-                        >
-                          Credit amount for {company.name}
-                        </label>
-                        <input
-                          className="app-field"
-                          id={`amount-${index}`}
-                          name="amount"
-                          type="number"
-                          min={1}
-                          step={1}
-                          required
-                        />
-                      </div>
-                      <Button disabled={busy}>Add</Button>
-                    </form>
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          ) : companies ? (
-            <EmptyState>No companies are available.</EmptyState>
-          ) : null}
-        </Card>
-      </div>
+
+      </div>}
     </div>
   );
 }

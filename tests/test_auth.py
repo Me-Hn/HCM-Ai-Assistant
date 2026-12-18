@@ -100,6 +100,22 @@ def test_new_employee_can_use_mock_development_login(
     assert error.value.status_code == 401
 
 
+def test_deactivated_employee_can_sign_in_for_non_ai_features(tmp_path: Path) -> None:
+    connector = MockCreditConnector(tmp_path)
+    company = connector.register_company("Test company")
+    employee = connector.register_employee(company["id"], "Former employee")
+    connector.deactivate_employee(company["id"], employee["id"])
+    assert resolve_identity(f"employee:{employee['id']}").user_id == employee["id"]
+
+
+def test_deactivated_company_can_sign_in_for_non_ai_features(tmp_path: Path) -> None:
+    connector = MockCreditConnector(tmp_path)
+    connector.deactivate_company("company-a", "product-owner")
+    for token in ("credit-manager", "employee", "credit-manager:company-a", "employee:employee-a1"):
+        assert resolve_identity(token).company_id == "company-a"
+    assert resolve_identity("product-owner").role.value == "product_owner"
+
+
 def test_product_owner_token() -> None:
     identity = resolve_identity("product-owner")
 

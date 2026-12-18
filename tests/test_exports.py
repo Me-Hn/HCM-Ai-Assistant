@@ -1,6 +1,7 @@
 """Focused tests for export scoping and credit settlement."""
 
 import asyncio
+import json
 from pathlib import Path
 import shutil
 
@@ -42,20 +43,221 @@ def test_dataset_permission_and_filters() -> None:
     assert validate_query(EMPLOYEE, "leave_balances", {}) == {}
     assert validate_query(MANAGER, "leave_balances", {"leave_type": "annual"}) == {"leave_type": "annual"}
     assert validate_query(OWNER, "company_credits", {"credits_lt": 200}) == {"credits_lt": 200}
+    assert validate_query(OWNER, "company_directory", {}) == {}
+    with pytest.raises(ExportDenied):
+        validate_query(EMPLOYEE, "company_directory", {})
     with pytest.raises(ExportDenied):
         validate_query(EMPLOYEE, "company_credits", {})
     with pytest.raises(ExportInputError):
         validate_query(OWNER, "company_credits", {"company_id": "company-b"})
     with pytest.raises(ExportInputError):
         validate_query(OWNER, "company_credits", {"credits_lt": "200"})
+    assert validate_query(OWNER, "company_employees", {"company_name": "Company A"}) == {"company_name": "Company A"}
+    with pytest.raises(ExportInputError):
+        validate_query(OWNER, "company_employees", {})
+    with pytest.raises(ExportDenied):
+        validate_query(EMPLOYEE, "company_employees", {"company_name": "Company A"})
 
 
 def test_chat_request_uses_previous_question_for_format() -> None:
+    directory = parse_data_request("How many companies working with them. make a list")
+    assert directory is not None and directory.dataset == "company_directory"
     request = parse_data_request("Excel", "Companies with less than 200 credits")
     assert request is not None
-    assert request.dataset == "company_credits"
+    assert request.dataset == "company_access"
     assert request.filters == {"credits_lt": 200}
     assert request.format == "excel"
+    roster = parse_data_request("How many employees are working in Company A? Give me a list")
+    assert roster is not None
+    assert roster.dataset == "company_employees"
+    assert roster.filters == {"company_name": "company a"}
+    assert roster.count_only is False
+    pdf_roster = parse_data_request("How many employees in company B create a pdf file")
+    assert pdf_roster is not None
+    assert pdf_roster.dataset == "company_employees"
+    assert pdf_roster.filters == {"company_name": "company b"}
+    assert pdf_roster.format == "pdf"
+    assert parse_data_request("List employees in Company B PDF").filters == {"company_name": "company b"}
+    file_request = parse_data_request("how many employees now working in my company , make a file.")
+    assert file_request is not None and file_request.dataset == "company_employees"
+    assert file_request.count_only is False and file_request.format is None
+    assert parse_data_request("Company B", "how many employees now working in my company , make a file.").filters == {"company_name": "company b"}
+    assert parse_data_request("Create a PDF file of employees in Company B").dataset == "company_employees"
+    assert parse_data_request("DOCX", "Give me a list of employees in Company A").format == "docx"
+    inactive = parse_data_request("Which employee have not access now for AI Assistant, give a file.")
+    assert inactive is not None
+    assert inactive.dataset == "employee_access"
+    assert inactive.filters == {"access_status": "inactive"}
+    assert inactive.format is None
+    assert parse_data_request("PDF", "Which employee have not access now for AI Assistant, give a file.").dataset == "employee_access"
+    assert parse_data_request("List deactivated employees in Company B PDF").filters == {"access_status": "inactive", "company_name": "company b"}
+    assert parse_data_request("Which companies have no access to the AI Assistant?").dataset == "company_access"
+    assert parse_data_request("Is Company B deactivated?").filters == {"access_status": "inactive", "company_name": "company b"}
+    assert parse_data_request("Which company has no access?").filters == {"access_status": "inactive"}
+    assert parse_data_request("List active employees").filters == {"access_status": "active"}
+    assert parse_data_request("Credits of this employee that now inactiavte").filters == {"access_status": "inactive"}
+    assert parse_data_request("How many credits does an inactive employee have?").count_only is False
+    assert parse_data_request("Employee named Alice credit balance").filters == {"name_contains": "alice"}
+    assert parse_data_request("Credits of employee Alice Smith").filters == {"name_contains": "alice smith"}
+    assert parse_data_request("Company A credits").filters == {"company_name": "company a"}
+    assert parse_data_request("Which employees get a bonus?") is None
+    assert parse_data_request("List employees eligible for bonus") is None
+
+
+def test_access_status_exports_respect_role_and_live_deactivation(mock_connector: None, tmp_path: Path) -> None:
+    connector = MockCreditConnector(tmp_path)
+    if connector.get_employee_balance("employee-a1").get("active", True):
+        connector.deactivate_employee("company-a", "employee-a1")
+    connector.deactivate_company("company-b", "product-owner")
+
+    async def check() -> None:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=mock_app), base_url="http://mock") as client:
+            admin = await client.post("/exports/employee_access/rows",
+                json={"filters": {"access_status": "inactive"}}, headers={"Authorization": "Bearer credit-manager"})
+            assert admin.status_code == 200
+            assert admin.json()["rows"]
+            assert all(row["company_name"] == "Company A" and row["access_status"] == "inactive" for row in admin.json()["rows"])
+            denied = await client.post("/exports/employee_access/rows",
+                json={"filters": {"company_name": "Company B", "access_status": "inactive"}},
+                headers={"Authorization": "Bearer credit-manager"})
+            assert denied.status_code == 403
+            owner = await client.post("/exports/employee_access/rows",
+                json={"filters": {"company_name": "Company B", "access_status": "inactive"}},
+                headers={"Authorization": "Bearer product-owner"})
+            assert owner.status_code == 200
+            assert owner.json()["rows"]
+            assert all(row["company_name"] == "Company B" and row["access_status"] == "inactive" for row in owner.json()["rows"])
+            companies = await client.post("/exports/company_access/rows",
+                json={"filters": {"access_status": "inactive"}}, headers={"Authorization": "Bearer product-owner"})
+            assert companies.status_code == 200
+            assert "Company B" in {row["company_name"] for row in companies.json()["rows"]}
+            assert all(row["access_status"] == "inactive" for row in companies.json()["rows"])
+            own_company = await client.post("/exports/company_access/rows",
+                json={"filters": {}}, headers={"Authorization": "Bearer credit-manager"})
+            assert own_company.status_code == 200
+            assert {row["company_name"] for row in own_company.json()["rows"]} == {"Company A"}
+            other_company = await client.post("/exports/company_access/rows",
+                json={"filters": {"company_name": "Company B"}}, headers={"Authorization": "Bearer credit-manager"})
+            assert other_company.status_code == 403
+            employee_denied = await client.post("/exports/company_access/count",
+                json={"filters": {"access_status": "inactive"}}, headers={"Authorization": "Bearer employee"})
+            assert employee_denied.status_code == 403
+    asyncio.run(check())
+
+
+def test_admin_can_generate_inactive_employee_pdf(mock_connector: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    connector = MockCreditConnector(tmp_path)
+    if connector.get_employee_balance("employee-a1").get("active", True):
+        connector.deactivate_employee("company-a", "employee-a1")
+    manager = Identity(user_id="manager-a", company_id="company-a", role=Role.CREDIT_MANAGER)
+    monkeypatch.setattr(credit_rules, "get_credit_connector", lambda: connector)
+
+    async def rows(user, dataset, filters):
+        assert user == manager
+        return await mock_server._export_rows(dataset, filters, "Bearer credit-manager", None)
+
+    async def count(user, dataset, filters):
+        found = await rows(user, dataset, filters)
+        return {"count": len(found), "columns": list(mock_server.COLUMNS[dataset])}
+
+    async def settings():
+        return SETTINGS
+
+    async def audit(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(exports, "fetch_count", count)
+    monkeypatch.setattr(exports, "fetch_rows", rows)
+    monkeypatch.setattr(exports, "read_export_settings", settings)
+    monkeypatch.setattr(exports, "_audit", audit)
+    monkeypatch.setattr(credit_rules, "log_event", audit)
+
+    async def check() -> None:
+        started = await exports.create_job(manager, "employee_access", {"access_status": "inactive"}, "pdf")
+        job = exports.get_job(manager, exports.UUID(started["job_id"]))
+        await job.task
+        assert job.status == "complete"
+        assert job.content.startswith(b"%PDF")
+        assert job.filename == "employee_access.pdf"
+        assert job.count >= 1
+
+    asyncio.run(check())
+
+
+def test_company_employee_export_uses_live_company_scope(mock_connector: None) -> None:
+    async def check() -> None:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=mock_app), base_url="http://mock") as client:
+            owner = await client.post("/exports/company_employees/rows",
+                json={"filters": {"company_name": "Company B"}}, headers={"Authorization": "Bearer product-owner"})
+            assert owner.status_code == 200
+            assert all(row["company_name"] == "Company B" for row in owner.json()["rows"])
+            manager = await client.post("/exports/company_employees/rows",
+                json={"filters": {"company_name": "Company B"}}, headers={"Authorization": "Bearer credit-manager"})
+            assert manager.status_code == 403
+            manager_b = await client.post("/exports/company_employees/rows",
+                json={"filters": {"company_name": "Company B"}}, headers={"Authorization": "Bearer credit-manager:company-b"})
+            assert manager_b.status_code == 200
+            assert manager_b.json()["rows"]
+            assert all(row["company_name"] == "Company B" for row in manager_b.json()["rows"])
+            denied = await client.post("/exports/company_employees/count",
+                json={"filters": {"company_name": "Company A"}}, headers={"Authorization": "Bearer employee"})
+            assert denied.status_code == 403
+    asyncio.run(check())
+
+
+def test_admin_company_b_employee_pdf_uses_scoped_rows_and_credits(
+    mock_connector: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connector = MockCreditConnector(tmp_path)
+    manager_b = Identity(user_id="manager-b", company_id="company-b", role=Role.CREDIT_MANAGER)
+    monkeypatch.setattr(credit_rules, "get_credit_connector", lambda: connector)
+
+    async def rows(user, dataset, filters):
+        assert user == manager_b
+        return await mock_server._export_rows(dataset, filters, "Bearer credit-manager:company-b", None)
+
+    async def count(user, dataset, filters):
+        found = await rows(user, dataset, filters)
+        return {"count": len(found), "columns": list(mock_server.COLUMNS[dataset])}
+
+    async def settings():
+        return SETTINGS
+
+    async def audit(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(exports, "fetch_count", count)
+    monkeypatch.setattr(exports, "fetch_rows", rows)
+    monkeypatch.setattr(exports, "read_export_settings", settings)
+    monkeypatch.setattr(exports, "_audit", audit)
+    monkeypatch.setattr(credit_rules, "log_event", audit)
+    starting_pool = connector.get_company("company-b")["credit_pool"]
+
+    async def check() -> None:
+        started = await exports.create_job(manager_b, "company_employees", {"company_name": "company b"}, "pdf")
+        job = exports.get_job(manager_b, exports.UUID(started["job_id"]))
+        await job.task
+        assert job.status == "complete"
+        assert job.count > 0
+        assert job.content.startswith(b"%PDF")
+        assert job.filename == "company_employees.pdf"
+
+    asyncio.run(check())
+    assert connector.get_company("company-b")["credit_pool"] == starting_pool - SETTINGS.pdf_price
+
+
+def test_company_directory_export_uses_registered_companies(mock_connector: None) -> None:
+    async def check() -> None:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=mock_app), base_url="http://mock") as client:
+            owner = await client.post("/exports/company_directory/rows",
+                json={"filters": {}}, headers={"Authorization": "Bearer product-owner"})
+            assert owner.status_code == 200
+            assert {"company_id": "company-a", "company_name": "Company A"} in owner.json()["rows"]
+            assert all(set(row) == {"company_id", "company_name"} for row in owner.json()["rows"])
+            denied = await client.post("/exports/company_directory/count",
+                json={"filters": {}}, headers={"Authorization": "Bearer credit-manager"})
+            assert denied.status_code == 403
+    asyncio.run(check())
 
 
 def test_mock_count_hides_rows_and_enforces_scope(mock_connector: None) -> None:
@@ -261,6 +463,40 @@ def test_insufficient_credits_stops_before_rows(monkeypatch: pytest.MonkeyPatch)
     assert events == ["count", "audit"]
 
 
+def test_product_owner_employee_report_does_not_spend_personal_credits(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def count(*_args):
+        return {"count": 1, "columns": ["employee_id", "employee_name", "company_name"]}
+
+    async def rows(*_args):
+        return [{"employee_id": "employee-a1", "employee_name": "Alice", "company_name": "Company A"}]
+
+    async def settings():
+        return SETTINGS
+
+    async def audit(*_args):
+        return None
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("Product Owner must not use a personal credit balance")
+
+    monkeypatch.setattr(exports, "fetch_count", count)
+    monkeypatch.setattr(exports, "fetch_rows", rows)
+    monkeypatch.setattr(exports, "read_export_settings", settings)
+    monkeypatch.setattr(exports, "_audit", audit)
+    monkeypatch.setattr(exports, "check_amount", unexpected)
+    monkeypatch.setattr(exports, "charge", unexpected)
+    exports._JOBS.clear()
+
+    async def check() -> None:
+        started = await exports.create_job(OWNER, "company_employees", {"company_name": "Company A"}, "docx")
+        job = exports.get_job(OWNER, exports.UUID(started["job_id"]))
+        await job.task
+        assert job.status == "complete"
+        assert job.content.startswith(b"PK")
+
+    asyncio.run(check())
+
+
 def test_failure_after_charge_refunds(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     job = ExportJob(
@@ -318,6 +554,15 @@ def test_file_formats_escape_spreadsheet_formulas() -> None:
     pdf_data, _, _ = exports._render(job, rows)
     assert pdf_data.startswith(b"%PDF")
 
+    job.format = "docx"
+    word_data, media_type, filename = exports._render(job, rows)
+    from docx import Document
+    document = Document(BytesIO(word_data))
+    assert document.tables[0].rows[1].cells[1].text == "=1+1"
+    assert media_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert filename.endswith(".docx")
+    assert SETTINGS.price_for("docx") == SETTINGS.pdf_price
+
 
 def test_authenticated_routes_keep_rows_out_of_metadata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -325,6 +570,14 @@ def test_authenticated_routes_keep_rows_out_of_metadata(
     source = Path(__file__).resolve().parents[1] / "mock_data"
     for name in ("companies.json", "employee_credits.json", "price_list.json"):
         shutil.copy(source / name, tmp_path / name)
+    employee_path = tmp_path / "employee_credits.json"
+    employees = json.loads(employee_path.read_text())
+    for employee in employees:
+        if employee["user_id"] == EMPLOYEE.user_id:
+            employee["active"] = True
+            employee.pop("deactivated_at", None)
+            employee.pop("reclaimed_credits", None)
+    employee_path.write_text(json.dumps(employees))
     (tmp_path / "credit_ledger.jsonl").touch()
     connector = MockCreditConnector(tmp_path)
     connector.save_employee_balance(EMPLOYEE.user_id, 10)

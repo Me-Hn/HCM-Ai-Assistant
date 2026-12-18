@@ -17,6 +17,8 @@ class ExportSettings:
     pdf_price: int
 
     def price_for(self, format_name: str) -> int:
+        if format_name == "docx":
+            return self.pdf_price
         return getattr(self, f"{format_name}_price")
 
 

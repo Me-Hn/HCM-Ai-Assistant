@@ -27,7 +27,7 @@ ROLE_LABELS = {
     "employee": "Employee",
     "manager": "Manager",
     "hr": "HR",
-    "credit_manager": "Credit manager",
+    "credit_manager": "Admin Company",
     "product_owner": "Product owner",
 }
 SAFE_MESSAGES = {

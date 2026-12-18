@@ -20,6 +20,15 @@ from app.tools import search_policies as search_tool
 
 
 USER = Identity(user_id="employee-a1", company_id="company-a", role=Role.EMPLOYEE)
+
+
+@pytest.fixture(autouse=True)
+def active_rag_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Synthetic policy tests do not depend on mutable mock account status."""
+    monkeypatch.setattr(chat, "get_credit_connector", lambda: type("ActiveIdentityStore", (), {
+        "get_company": lambda self, company_id: {"id": company_id, "active": True},
+        "get_employee_balance": lambda self, user_id: {"user_id": user_id, "active": True},
+    })())
 CASES = [
     ("What is the probation period?", "HR-POL-01", "3 months"),
     ("Can you tell me the probation policy in this company for an employee, please?", "HR-POL-01", "3 months"),

@@ -58,6 +58,7 @@ export function RoleSelectionPage() {
   const [companyId, setCompanyId] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [busy, setBusy] = useState<Role | null>(null);
+  const [activeRole, setActiveRole] = useState<Role | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function finish(
@@ -115,9 +116,15 @@ export function RoleSelectionPage() {
 
   async function choose(selectedRole: Role) {
     setBusy(selectedRole);
+    setActiveRole(selectedRole);
     setError(null);
+    const cardAnimation = new Promise<void>((resolve) =>
+      window.setTimeout(resolve, 360),
+    );
     if (selectedRole === "product_owner") {
+      await cardAnimation;
       await finish(selectedRole);
+      setActiveRole(null);
       return;
     }
     try {
@@ -129,11 +136,13 @@ export function RoleSelectionPage() {
           : [];
       setCompanies(companyList(companyResponse));
       setEmployees(employeeList(employeeResponse));
+      await cardAnimation;
       setRole(selectedRole);
       setCompanyId("");
       setEmployeeId("");
       setStep("company");
     } catch (failure) {
+      await cardAnimation;
       setError(
         failure instanceof ApiError && failure.status === 404
           ? "Development company and employee choices are unavailable from this backend."
@@ -143,6 +152,7 @@ export function RoleSelectionPage() {
       );
     } finally {
       setBusy(null);
+      setActiveRole(null);
     }
   }
 
@@ -156,7 +166,7 @@ export function RoleSelectionPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-5 py-16">
+    <main className="role-selection mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-5 py-16">
       <p className="eyebrow">HCM AI Assistant</p>
       <p className="mb-3 text-sm text-accent">
         {step === "role"
@@ -183,27 +193,33 @@ export function RoleSelectionPage() {
         </div>
       )}
       {step === "role" && (
-        <div className="grid gap-4 md:grid-cols-3">
-          {roles.map(({ id, description, Icon }) => (
-            <Card key={id} className="!p-0">
+        <div className="grid gap-5 md:grid-cols-3">
+          {roles.map(({ id, description, Icon }, index) => (
+            <Card
+              key={id}
+              className={`role-choice-card !p-0 ${activeRole === id ? "role-choice-selected" : ""}`}
+            >
               <button
                 type="button"
                 disabled={busy !== null}
-                className="flex h-full w-full flex-col items-start rounded-2xl p-6 text-left transition-colors hover:bg-accent-soft"
+                aria-label={`${roleLabels[id]} role`}
+                aria-describedby={`role-desc-${id}`}
+                className="role-choice-button flex h-full w-full flex-col items-start rounded-2xl p-6 text-left"
                 onClick={() => void choose(id)}
               >
-                <Icon
-                  size={24}
-                  strokeWidth={1.75}
-                  className="mb-7 text-accent"
-                />
+                <span className="mb-7 flex w-full items-start justify-between">
+                  <span className="role-choice-icon">
+                    <Icon size={25} strokeWidth={1.75} aria-hidden="true" />
+                  </span>
+                  <span className="role-choice-number">0{index + 1}</span>
+                </span>
                 <span className="mb-2 text-lg font-semibold">
                   {roleLabels[id]}
                 </span>
-                <span className="min-h-14 text-sm text-ink-muted">
+                <span id={`role-desc-${id}`} className="min-h-14 text-sm text-ink-muted">
                   {description}
                 </span>
-                <span className="mt-6 flex items-center gap-2 text-sm font-medium text-accent">
+                <span className="role-choice-action mt-6 flex items-center gap-2 text-sm font-semibold text-accent">
                   {busy === id ? "Checking role…" : "Continue"}{" "}
                   <ArrowRight size={17} />
                 </span>
@@ -231,7 +247,7 @@ export function RoleSelectionPage() {
             ))}
           </select>
           <p className="mt-3 text-sm text-ink-muted">
-            Choose a company for a credit manager or a registered employee.
+            Choose a company for an Admin Company or a registered employee.
             Leave it blank for product-owner or the default demo employee.
           </p>
           <div className="mt-8 flex gap-3">
@@ -277,7 +293,7 @@ export function RoleSelectionPage() {
                     .filter((employee) => employee.company_id === company.id)
                     .map((employee) => (
                       <option key={employee.id} value={employee.id}>
-                        {employee.name}
+                        {employee.name}{employee.active === false ? ` (AI deactivated, ${employee.credit_balance ?? 0} credits)` : ""}
                       </option>
                     ))}
                 </optgroup>

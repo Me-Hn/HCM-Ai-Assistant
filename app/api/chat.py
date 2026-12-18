@@ -11,14 +11,14 @@ from time import monotonic
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from app.auth import Action, Identity, require
+from app.auth import Action, Identity, Role, require
 from app.agent.answering import (
     MAX_POLICY_PASSAGES,
     AnswerGenerationError,
     generate_grounded_answer,
 )
 from app.agent.classification import classify_question
-from app.agent.data_requests import DataRequest, parse_data_request
+from app.agent.data_requests import DataRequest, looks_like_record_question, parse_data_request
 from app.config import get_settings
 from app.policies.query import normalize_question, rewrite_follow_up
 from app.audit import log_event
@@ -31,10 +31,11 @@ from app.tools.runner import (
     ToolUnavailableError,
     run_tool,
 )
-from app.exports.backend import ExportBackendError
+from app.exports.backend import ExportBackendError, fetch_rows
 from app.exports.catalog import ExportDenied, ExportInputError
 from app.exports.service import ExportLimitError
-from app.credits import CreditNotFound, InsufficientCredits
+from app.credits import CreditNotFound, InsufficientCredits, get_companies, get_company_pools
+from app.connectors import get_credit_connector
 
 
 router = APIRouter()
@@ -74,6 +75,15 @@ async def ask_policy_question(
 ) -> dict:
     """Answer identity questions or search policies for the verified user."""
 
+    connector = get_credit_connector()
+    if user.role is not Role.PRODUCT_OWNER:
+        company = connector.get_company(user.company_id)
+        if company is None or company.get("active", True) is False:
+            raise HTTPException(status_code=403, detail="AI Assistant access is deactivated for this company")
+    account = connector.get_employee_balance(user.user_id)
+    if account is not None and account.get("active", True) is False:
+        raise HTTPException(status_code=403, detail="Your AI Assistant access has been deactivated. Your remaining credits were returned to the company. Please contact your company admin.")
+
     started = monotonic()
     previous_question = next(
         (message.content for message in reversed(body.history) if message.role == "user"), None
@@ -81,6 +91,13 @@ async def ask_policy_question(
     data_request = parse_data_request(body.question, previous_question)
     if data_request is not None:
         return await _answer_data_request(user, data_request)
+    if (user.role is Role.EMPLOYEE
+        and not any(word in body.question.casefold() for word in ("policy", "leave"))
+        and ("my credit" in body.question.casefold() or "my balance" in body.question.casefold()
+             or "credits do i have" in body.question.casefold())):
+        if account is None:
+            return {"answer": "No credit account is available for your login.", "sources": []}
+        return {"answer": f"You have {account['balance']} credits available.", "sources": []}
     question = body.question[:1000]
     if previous_question and classify_question(question).status == "supported":
         question = rewrite_follow_up(question, previous_question)
@@ -89,6 +106,8 @@ async def ask_policy_question(
     if classification.status == "identity":
         logger.debug("rag final_route=identity latency_ms=%.1f", (monotonic() - started) * 1000)
         return {"answer": _identity_answer(user), "sources": [], "status": "identity"}
+    if looks_like_record_question(body.question):
+        return {"answer": "I can check employee credits and AI access, or company credits and AI access. Please name the employee or company, or ask for a list with the detail you need.", "sources": [], "status": "needs_clarification"}
     if classification.status not in {"supported", "catalog"}:
         logger.debug("rag final_route=%s latency_ms=%.1f", classification.status, (monotonic() - started) * 1000)
         return {"answer": MESSAGES[classification.status], "sources": [], "status": classification.status}
@@ -121,15 +140,73 @@ async def ask_policy_question(
 async def _answer_data_request(user: Identity, request: DataRequest) -> dict:
     if request.needs_filter:
         return {"answer": "What credit amount should I use for 'low credits'?", "sources": []}
-    if request.format is None:
-        return {"answer": "Do you want this as Excel, PDF, CSV, or shown here?", "sources": []}
+    if request.dataset == "company_directory" and request.format is None:
+        if user.role is not Role.PRODUCT_OWNER:
+            return {"answer": "You don't have access to this data.", "sources": []}
+        companies = sorted(get_companies(user),
+                           key=lambda company: company["name"].casefold())
+        if not companies:
+            return {"answer": "No companies are registered yet.", "sources": []}
+        count = len(companies)
+        if request.count_only:
+            return {"answer": f"{count} companies are registered.", "sources": []}
+        names = "\n".join(f"{index}. {company['name']}" for index, company in enumerate(companies, 1))
+        return {"answer": f"{count} companies are registered:\n\n{names}\n\nChoose a file format to download this list.",
+                "sources": [], "offer": {"dataset": "company_directory", "filters": {}, "count": count}}
+    if (request.dataset == "company_employees" and user.role is Role.PRODUCT_OWNER
+        and "company_name" not in request.filters):
+        return {"answer": "Which company should I use for the employee list?", "sources": []}
+    if request.dataset in {"company_employees", "employee_access", "company_access"} and user.role is Role.CREDIT_MANAGER:
+        try:
+            own_company = get_company_pools(user)[0]
+        except (CreditNotFound, IndexError):
+            return {"answer": "Your company credit account could not be found.", "sources": []}
+        requested = request.filters.get("company_name")
+        if requested and requested.casefold() != own_company["name"].casefold():
+            subject = "employee information" if request.dataset != "company_access" else "company information"
+            return {"answer": f"You can only request {subject} for your own company.", "sources": []}
     inputs = {"dataset": request.dataset, "filters": request.filters}
     try:
         counted = await run_tool(user, "count_export_rows", inputs)
         if counted["count"] == 0:
+            if request.dataset in {"employee_access", "company_access"}:
+                subject = "employees" if request.dataset == "employee_access" else "companies"
+                scope = f" with {request.filters['access_status']} AI Assistant access" if "access_status" in request.filters else ""
+                return {"answer": f"No {subject}{scope} were found.", "sources": []}
             return {"answer": "No results found for that filter.", "sources": []}
+        if request.count_only:
+            if request.dataset in {"employee_access", "company_access"}:
+                subject = ("employee" if request.dataset == "employee_access" else "company") + ("" if counted["count"] == 1 else "s")
+                scope = f" with {request.filters['access_status']} AI Assistant access" if "access_status" in request.filters else ""
+                return {"answer": f"{counted['count']} {subject}{scope} found.", "sources": []}
+            noun = "companies are registered" if request.dataset == "company_directory" else "employees are working in the requested company"
+            return {"answer": f"{counted['count']} {noun}.", "sources": []}
+        if request.format is None:
+            if request.dataset in {"employee_access", "company_access"}:
+                subject = ("employee" if request.dataset == "employee_access" else "company") + ("" if counted["count"] == 1 else "s")
+                status = request.filters.get("access_status")
+                scope = f" with {status} AI Assistant access" if status else ""
+                answer = f"{counted['count']} {subject}{scope} found."
+                if counted["count"] <= 50:
+                    rows = await fetch_rows(user, request.dataset, request.filters)
+                    if len(rows) != counted["count"]:
+                        raise ExportBackendError("Rows changed after the count")
+                    names = [f"{row['employee_name']} ({row['company_name']}): {row['credits']} credits, {row['access_status']} AI access" if request.dataset == "employee_access" else f"{row['company_name']}: {row['credits']} credits in company pool, {row['access_status']} AI access" for row in rows]
+                    answer += "\n\n" + "\n".join(f"{index}. {name}" for index, name in enumerate(names, 1))
+                answer += "\n\nChoose PDF, Word document, or Excel spreadsheet to download the list."
+            elif request.dataset == "company_employees":
+                place = request.filters.get("company_name") or "your company"
+                answer = f"{counted['count']} employees are working in {place}. Choose PDF, Word document, or Excel spreadsheet to download the list."
+            else:
+                answer = f"Found {counted['count']} rows. Choose a file format to download the result."
+            return {
+                "answer": answer,
+                "sources": [],
+                "offer": {**inputs, "count": counted["count"]},
+            }
         if request.format == "table" and counted["count"] > 50:
-            return {"answer": f"Found {counted['count']} rows. Please choose Excel, PDF, or CSV for a file.", "sources": []}
+            return {"answer": f"Found {counted['count']} rows. Please choose PDF, Word document, or Excel spreadsheet for a file.", "sources": [],
+                    "offer": {**inputs, "count": counted["count"]}}
         started = await run_tool(user, "create_export_job", {**inputs, "format": request.format})
         if started["status"] == "too_many_rows":
             return {"answer": f"Found {started['count']} rows. Please choose a file format.", "sources": []}
@@ -148,9 +225,12 @@ async def _answer_data_request(user: Identity, request: DataRequest) -> dict:
     except (ExportBackendError, ExportInputError, ToolTimeoutError):
         return {"answer": "The export failed. Please try again.", "sources": []}
 
-    label = "table" if request.format == "table" else f"{request.format.upper()} file"
+    label = {"table": "table", "csv": "CSV file", "excel": "Excel spreadsheet",
+             "pdf": "PDF report", "docx": "Word document"}[request.format]
     if status["status"] == "complete":
-        answer = f"Found {status['count']} rows. Your {label} is ready."
+        answer = {"pdf": "🎉 Your PDF report is ready!", "docx": "😊 Your Word document is ready!",
+                  "excel": "🎊 Your Excel spreadsheet is ready!"}.get(request.format,
+                  f"Found {status['count']} rows. Your {label} is ready.")
     elif status["status"] == "failed":
         answer = "The export failed. Please try again."
     else:

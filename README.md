@@ -20,11 +20,11 @@ code changes take effect automatically.
 
 Open `http://127.0.0.1:8080/login` and use one of the mock development tokens:
 `employee`, `credit-manager`, or `product-owner`.
-When signing in as `credit-manager`, choose a registered company from the
+When signing in as **Admin Company** (development token `credit-manager`), choose a registered company from the
 company list. Use **Switch company** in the dashboard header to sign in to
 another one. The mock backend also accepts `credit-manager:<company-id>` for
 direct API testing; the company ID must exist in `mock_data/companies.json`.
-After signing in as a credit manager for a company, open **Company credits** to
+After signing in as Admin Company for a company, open **Company credits** to
 register employees, then assign them credits from that company's pool. Each
 new employee starts with zero credits and appears in the selector immediately.
 For local development, an employee can sign in with the fake token
@@ -32,6 +32,12 @@ For local development, an employee can sign in with the fake token
 fake token `employee:<employee-id>` also works for API testing. This
 mock token is for development only; production authentication and the real HCM
 connector are not implemented.
+
+Open **Insights** in any role for current credit balances, all-time net usage,
+and low-credit alerts. Admin Company can search employees in Insights and
+Company credits. Product Owner can search companies in Insights and Companies,
+then choose a company to inspect its employees. The server scopes these views
+to the signed-in role.
 
 Open **Chat** to ask a question about an active policy in your company. The
 assistant returns matching policy text with its name, version, and page. A
@@ -58,13 +64,13 @@ The server classifies chat questions before choosing policy search. Clear
 policy questions use the Standard price; unrelated, ambiguous, and currently
 unsupported HCM operations return a safe response without running a tool or
 spending credits. The runner checks permissions and validated inputs, debits
-an employee's own balance or a credit manager's company pool under the mock
+an employee's own balance or an Admin Company's company pool under the mock
 connector lock before billable work, and refunds the same credit source if the
 tool or answer generation fails. A completed call keeps the debit. The ledger
 records the funding source on `charged` and `refunded` entries;
 audit records capture the intent, module, complexity, and final usage status.
 The company pool is reduced when credits are assigned to an employee or when a
-credit manager uses a billable tool. Employee spending does not reduce that
+Admin Company uses a billable tool. Employee spending does not reduce that
 pool a second time. Reusing a request
 ID in the internal charge function is idempotent. The chat API generates a new
 ID for each HTTP request, so a successful client retry is a new charge.
@@ -96,7 +102,7 @@ The dashboard proxies status and downloads through its signed session. Links
 expire after 15 minutes. Jobs and file bytes are held in this process's memory,
 so a restart ends pending jobs and invalidates links. The mock backend provides
 fake JSON rows and test cases for no permission, zero rows, and slow responses.
-For the MVP, follow-up leads are visible to credit managers in their company
+For the MVP, follow-up leads are visible to Admin Company users in their company
 and product owners across companies. Manager and HR leave exports require a
 matching credit account in the mock credit data before they can be charged.
 

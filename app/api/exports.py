@@ -26,7 +26,7 @@ class CountRequest(BaseModel):
 
 
 class JobRequest(CountRequest):
-    format: Literal["table", "csv", "excel", "pdf"]
+    format: Literal["table", "csv", "excel", "pdf", "docx"]
 
 
 def _safe_error(error: Exception) -> HTTPException:

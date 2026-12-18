@@ -14,7 +14,7 @@ export default {
         danger: "var(--danger)",
         success: "var(--success)",
       },
-      boxShadow: { soft: "0 10px 30px rgba(45, 32, 65, .06)" },
+      boxShadow: { soft: "0 10px 30px rgba(11, 31, 58, .06)" },
     },
   },
   plugins: [],

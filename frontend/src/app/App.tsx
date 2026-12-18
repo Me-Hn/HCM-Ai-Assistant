@@ -9,20 +9,21 @@ import { CreditsPage } from "../features/credits/CreditsPage";
 import { CompaniesPage } from "../features/companies/CompaniesPage";
 import { PoliciesPage } from "../features/policies/PoliciesPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
-import { UsageInsightsPage } from "../features/usage/UsageInsightsPage";
-import { CompanyUsagePage } from "../features/usage/CompanyUsagePage";
 import { CompanyModelsPage } from "../features/models/CompanyModelsPage";
 import { OwnerCreditsPage } from "../features/credits/OwnerCreditsPage";
+import { OwnerManageCreditsPage } from "../features/credits/OwnerManageCreditsPage";
+import { EmployeeManagementPage } from "../features/credits/EmployeeManagementPage";
 
 const pages = {
   "/companies": <CompaniesPage />,
   "/credits": <CreditsPage />,
-  "/usage": <CompanyUsagePage />,
+  "/employees/search": <EmployeeManagementPage mode="search" />,
+  "/employees/register": <EmployeeManagementPage mode="register" />,
+  "/employees/deactivate": <EmployeeManagementPage mode="deactivate" />,
   "/policies": <PoliciesPage />,
   "/chat": <ChatPage />,
   "/settings": <SettingsPage />,
-  "/owner/usage": <UsageInsightsPage />,
-  "/owner/credits": <OwnerCreditsPage />,
+  "/owner/credits": <OwnerManageCreditsPage />,
   "/owner/settings": <CompanyModelsPage />,
 };
 
@@ -32,6 +33,11 @@ export function App() {
     <SidebarProvider>
       <Routes>
         <Route path="/" element={<RoleSelectionPage />} />
+        <Route path="/insights" element={<Navigate to="/chat" replace />} />
+        <Route path="/usage" element={<Navigate to="/chat" replace />} />
+        <Route path="/employees/activate" element={<Navigate to="/employees/deactivate" replace />} />
+        <Route path="/employees/history" element={<Navigate to="/employees/deactivate" replace />} />
+        <Route path="/owner/usage" element={<Navigate to="/chat" replace />} />
         {(Object.keys(pageTitles) as PagePath[]).map((path) => (
           <Route
             key={path}
@@ -40,9 +46,9 @@ export function App() {
               !auth ? (
                 <Navigate to="/" replace />
               ) : (
-                <AppLayout chat={path === "/chat"} showCreditIndicator={allowedPages[auth.role].includes(path)} showLowCreditBanner={allowedPages[auth.role].includes(path)}>
+                <AppLayout chat={path === "/chat"}>
                   {allowedPages[auth.role].includes(path) ? (
-                    pages[path]
+                    path === "/credits" && auth.role === "product_owner" ? <OwnerCreditsPage /> : pages[path]
                   ) : (
                     <AccessDenied />
                   )}

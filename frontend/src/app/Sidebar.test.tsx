@@ -19,7 +19,7 @@ function show(role: Role, route = "/") {
 }
 
 describe("sidebar", () => {
-  it("starts collapsed, expands four links, then collapses", () => {
+  it("starts collapsed, expands the available links, then collapses", () => {
     show("employee");
     const group = screen.getByRole("button", { name: "AI Assistant" });
     expect(group).toHaveAttribute("aria-expanded", "false");
@@ -47,7 +47,7 @@ describe("sidebar", () => {
 
   it.each([
     ["employee", 3],
-    ["credit_manager", 5],
+    ["credit_manager", 7],
     ["product_owner", 6],
   ] as const)("shows current routes for %s", (role, count) => {
     show(role, "/chat");
@@ -61,23 +61,26 @@ describe("sidebar", () => {
         "href",
         "/companies",
       );
-      expect(screen.getByRole("link", { name: "Usage" })).toHaveAttribute(
-        "href",
-        "/owner/usage",
-      );
       expect(screen.getByRole("link", { name: "Model settings" })).toHaveAttribute(
         "href",
         "/owner/settings",
       );
-      expect(
-        screen.queryByRole("link", { name: "My Credits" }),
-      ).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Credit History" })).toHaveAttribute("href", "/credits");
+      expect(screen.getByRole("link", { name: "Manage Credits" })).toHaveAttribute("href", "/owner/credits");
+    } else if (role === "credit_manager") {
+      expect(screen.getByRole("link", { name: "Deactivate Employee" })).toHaveAttribute("href", "/employees/deactivate");
+      expect(screen.queryByRole("link", { name: "Active Employee" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Deactivated Employee History" })).not.toBeInTheDocument();
+      for (const [name, path] of [
+        ["Search Employee", "/employees/search"],
+        ["Register Employee", "/employees/register"],
+      ]) expect(screen.getByRole("link", { name })).toHaveAttribute("href", path);
     } else {
       expect(
         screen.queryByRole("link", { name: "Companies" }),
       ).not.toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: "Usage" })).not.toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "Model settings" })).not.toBeInTheDocument();
     }
+    expect(screen.queryByRole("link", { name: "Credit usage" })).not.toBeInTheDocument();
   });
 });

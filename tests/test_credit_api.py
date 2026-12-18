@@ -1,6 +1,7 @@
 """Tests for credit API authorization, validation, and filtering."""
 
 import asyncio
+import json
 from pathlib import Path
 import shutil
 from typing import Any
@@ -47,6 +48,14 @@ def api_store(
 ) -> MockCreditConnector:
     for filename in ("companies.json", "employee_credits.json", "price_list.json"):
         shutil.copy(PROJECT_ROOT / "mock_data" / filename, tmp_path / filename)
+    employee_path = tmp_path / "employee_credits.json"
+    employees = json.loads(employee_path.read_text())
+    for employee in employees:
+        if employee["user_id"] in {"employee-a1", "employee-a2"}:
+            employee["active"] = True
+            employee.pop("deactivated_at", None)
+            employee.pop("reclaimed_credits", None)
+    employee_path.write_text(json.dumps(employees))
     (tmp_path / "credit_ledger.jsonl").touch()
 
     connector = MockCreditConnector(tmp_path)
@@ -170,19 +179,20 @@ def test_each_route_enforces_each_role(
 def test_credit_manager_cannot_assign_to_company_b(
     api_store: MockCreditConnector,
 ) -> None:
+    other = api_store.register_employee("company-b", "Cross-company colleague")
     company_before = api_store.get_company("company-b")
-    employee_before = api_store.get_employee_balance("employee-b1")
+    employee_before = api_store.get_employee_balance(other["id"])
 
     response = request_api(
         USERS[Role.CREDIT_MANAGER],
         "POST",
         "/credits/assign",
-        json={"employee_id": "employee-b1", "amount": 1},
+        json={"employee_id": other["id"], "amount": 1},
     )
 
     assert response.status_code == 403
     assert api_store.get_company("company-b") == company_before
-    assert api_store.get_employee_balance("employee-b1") == employee_before
+    assert api_store.get_employee_balance(other["id"]) == employee_before
 
 
 def test_credit_manager_pool_ignores_company_selector(

@@ -42,10 +42,13 @@ function responseFilename(header: string | null): string {
 }
 
 function friendlyError(status: number, detail?: string): string {
+  if (status === 403 && detail?.includes("AI Assistant access")) return detail;
   if (status === 401 || status === 403)
     return "You do not have access. Switch role and try again.";
   if (status === 404) return "The requested item was not found.";
-  if (status === 409) return "You need more credits to search policies.";
+  if (status === 409) return detail?.toLowerCase().includes("credit")
+    ? "You need more credits to complete this request."
+    : detail || "This request could not be completed right now.";
   if (status === 413) return "The policy file is too big.";
   if (status === 415) return "Only PDF and Word policy files are allowed.";
   if (status === 422) return "Please check the form values and try again.";

@@ -11,14 +11,19 @@
     "name": "Employee A One",
     "company_id": "company-a",
     "role": "employee",
-    "balance": 21
+    "balance": 0,
+    "active": false,
+    "deactivated_at": "2026-12-18T06:32:49.379575+00:00",
+    "reclaimed_credits": 0
   },
   {
     "user_id": "employee-a2",
     "name": "Employee A Two",
     "company_id": "company-a",
     "role": "employee",
-    "balance": 0
+    "balance": 0,
+    "active": true,
+    "deactivated_at": "2026-12-17T07:51:03.251714+00:00"
   },
   {
     "user_id": "manager-b",
@@ -32,7 +37,9 @@
     "name": "Employee B One",
     "company_id": "company-b",
     "role": "employee",
-    "balance": 10
+    "balance": 0,
+    "active": false,
+    "deactivated_at": "2026-12-17T07:10:57.552358+00:00"
   },
   {
     "user_id": "employee-b2",
@@ -53,7 +60,10 @@
     "name": "Farhan",
     "company_id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "role": "employee",
-    "balance": 968
+    "balance": 0,
+    "active": false,
+    "deactivated_at": "2026-12-17T07:31:06.326467+00:00",
+    "reclaimed_credits": 968
   },
   {
     "user_id": "employee-51ec8d18-80b1-45f7-8092-36fffe4e909c",
@@ -67,7 +77,9 @@
     "name": "Salman",
     "company_id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "role": "employee",
-    "balance": 9
+    "balance": 0,
+    "active": false,
+    "deactivated_at": "2026-12-17T07:13:23.462751+00:00"
   },
   {
     "user_id": "employee-a36ca661-85b3-430d-beb3-6e78e500b5d8",
@@ -81,7 +93,9 @@
     "name": "Abdullah",
     "company_id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "role": "employee",
-    "balance": 598
+    "balance": 0,
+    "active": false,
+    "deactivated_at": "2026-12-17T07:53:07.038873+00:00"
   },
   {
     "user_id": "employee-9af75cc2-9498-4046-be61-640653f6e41d",
@@ -95,6 +109,42 @@
     "name": "kaleem",
     "company_id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
     "role": "employee",
-    "balance": 10
+    "balance": 0
+  },
+  {
+    "user_id": "employee-8ff5e0a9-a36c-49c3-8841-8e6dfc899864",
+    "name": "Farhan 01",
+    "company_id": "company-a",
+    "role": "employee",
+    "balance": 0,
+    "active": true,
+    "deactivated_at": "2026-12-17T09:16:41.311201+00:00",
+    "reclaimed_credits": 100
+  },
+  {
+    "user_id": "employee-d71728d5-ff89-4793-bcc9-3759ec6dd903",
+    "name": "Asad 02",
+    "company_id": "company-a",
+    "role": "employee",
+    "balance": 100,
+    "active": true
+  },
+  {
+    "user_id": "employee-06d9f7c7-d309-45cb-85c8-d0602da1beca",
+    "name": "Furqan 03",
+    "company_id": "company-a",
+    "role": "employee",
+    "balance": 100,
+    "active": true
+  },
+  {
+    "user_id": "employee-a6963036-d26a-46da-9b3a-c95cee91134b",
+    "name": "Rehan 04",
+    "company_id": "company-a",
+    "role": "employee",
+    "balance": 0,
+    "active": true,
+    "deactivated_at": "2026-12-17T09:23:37.095838+00:00",
+    "reclaimed_credits": 100
   }
 ]
