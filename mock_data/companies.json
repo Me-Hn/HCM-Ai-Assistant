@@ -7,7 +7,7 @@
   {
     "id": "company-b",
     "name": "Company B",
-    "credit_pool": 10085
+    "credit_pool": 9535
   },
   {
     "id": "company-27fdbacd-e9fb-47bb-a3d1-4e55bef589c1",
@@ -28,6 +28,9 @@
   {
     "id": "company-7b8baee7-3901-4014-a92c-e983ff6b44b9",
     "name": "Alpha orbit",
-    "credit_pool": 0
+    "credit_pool": 0,
+    "deactivated_at": "2026-12-22T05:03:51.351649+00:00",
+    "active": false,
+    "returned_credits": 0
   }
 ]

@@ -37,8 +37,8 @@
     "name": "Employee B One",
     "company_id": "company-b",
     "role": "employee",
-    "balance": 0,
-    "active": false,
+    "balance": 50,
+    "active": true,
     "deactivated_at": "2026-12-17T07:10:57.552358+00:00"
   },
   {
@@ -146,5 +146,13 @@
     "active": true,
     "deactivated_at": "2026-12-17T09:23:37.095838+00:00",
     "reclaimed_credits": 100
+  },
+  {
+    "user_id": "employee-1d0e6387-0733-4192-9f4e-5794b53bb8c8",
+    "name": "Muneeb",
+    "company_id": "company-b",
+    "role": "employee",
+    "balance": 500,
+    "active": true
   }
 ]
